@@ -703,6 +703,12 @@ impl Server {
         let mut found = Vec::new();
         for target in &own.targets {
             let spec = canoa_base::extern_file_name(&own.path, *target);
+            let Some(wanted) = canoa_project::relative_specifier(path, &spec) else {
+                continue;
+            };
+            let real = canoa_host::extern_file(&root, &wanted);
+            let name = real.rsplit('/').next().unwrap_or_default();
+            let spec = format!("{}{name}", &spec[..spec.rfind('/').map_or(0, |at| at + 1)]);
             let module = canoa_host::native_module(path, *target, &spec);
             let Some(file) = self.packages.module_file(&root, *target, &module) else {
                 continue;

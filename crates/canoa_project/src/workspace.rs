@@ -763,8 +763,10 @@ impl Workspace {
         }
         for input in &inputs {
             let find = |spec: &str| match native_path(input.path, spec, &self.project.packages) {
-                Some(Some(path)) if self.natives.contains_key(path.as_str()) => NativePath::Found,
-                Some(Some(path)) => NativePath::Missing(path),
+                Some(Some(path)) => match find_native(&self.natives, &path) {
+                    Some(_) => NativePath::Found,
+                    None => NativePath::Missing(path),
+                },
                 _ => NativePath::LeavesSource,
             };
             let configs = &self.project.configs;
@@ -898,6 +900,11 @@ fn native_path(from: &str, spec: &str, packages: &[Package]) -> Option<Option<St
     Some(inside(&path, source).then_some(path))
 }
 
+/// The path in `natives` of the file that an `extern fn` names with `path`, in any spelling (interop, section 3.11).
+pub(crate) fn find_native<'a>(natives: &'a Natives, path: &str) -> Option<&'a str> {
+    canoa_base::find_extern_file(path, natives.keys().map(|path| &**path))
+}
+
 fn package_import(
     from: &str,
     spec: &str,
@@ -988,18 +995,33 @@ impl Snapshot {
     }
 
     /// The native files that the modules import by a relative path or name in an `extern fn`, for
-    /// `Workspace::set_natives`. An `extern fn` names a TypeScript file too.
+    /// `Workspace::set_natives`.
     pub fn native_paths(&self) -> std::collections::BTreeSet<String> {
+        let mut paths = self.native_imports();
+        paths.extend(self.extern_files());
+        paths
+    }
+
+    /// The part of `native_paths` that imports name. The file has exactly this path.
+    pub fn native_imports(&self) -> std::collections::BTreeSet<String> {
         (self.unit.files.iter())
             .filter_map(|&file| self.slot(file))
             .flat_map(|slot| {
-                let summary = &slot.hir.summary;
+                let imports = slot.hir.summary.imports.iter();
                 let packages = &self.project.packages;
-                let imports = summary
-                    .imports
-                    .iter()
-                    .filter_map(|import| native_import(&slot.path, &import.spec, packages)?);
-                let named = summary.decls.iter().flat_map(|declaration| {
+                imports.filter_map(|import| native_import(&slot.path, &import.spec, packages)?)
+            })
+            .collect()
+    }
+
+    /// The part of `native_paths` that `extern fn`s name, also for TypeScript. The host can give the file with another
+    /// spelling of its name (`canoa_base::find_extern_file`).
+    pub fn extern_files(&self) -> std::collections::BTreeSet<String> {
+        (self.unit.files.iter())
+            .filter_map(|&file| self.slot(file))
+            .flat_map(|slot| {
+                let packages = &self.project.packages;
+                slot.hir.summary.decls.iter().flat_map(move |declaration| {
                     let (inline, file) = match &declaration.kind {
                         DeclKind::ExternFn {
                             inline,
@@ -1015,8 +1037,7 @@ impl Snapshot {
                             let spec = canoa_base::extern_file_name(file, target);
                             native_path(&slot.path, &spec, packages)?
                         })
-                });
-                imports.chain(named).collect::<Vec<_>>()
+                })
             })
             .collect()
     }

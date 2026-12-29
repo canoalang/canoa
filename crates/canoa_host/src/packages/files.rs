@@ -110,20 +110,22 @@ pub(super) fn stems(file: &Path, typed: &str) -> Vec<String> {
                 found.push(name);
                 continue;
             }
-            let names_it = |path: &String| canoa_project::extern_file_name(path, target) == name;
             let Some(stem) = name.strip_suffix(extension(target)) else {
                 continue;
             };
-            if found.iter().any(names_it) {
-                continue;
+            let same = |one: &String| canoa_project::find_extern_file(stem, [&**one]).is_some();
+            if target == Target::Ts {
+                found.push(stem.into());
+            } else if !found.iter().any(same) {
+                let (folder, own) = stem.split_at(stem.rfind('/').map_or(0, |at| at + 1));
+                let camel = canoa_project::native_camel_name(own);
+                let mut letters = camel.chars();
+                let first = letters.next().into_iter().flat_map(char::to_lowercase);
+                let camel = format!("{folder}{}", first.chain(letters).collect::<String>());
+                // `uRLPath` is no better than `URLPath`.
+                let good = canoa_project::extern_file_name(&camel, target) == name;
+                found.push(if good { camel } else { stem.into() });
             }
-            let (folder, own) = stem.split_at(stem.rfind('/').map_or(0, |at| at + 1));
-            let camel = canoa_project::native_camel_name(own);
-            let mut letters = camel.chars();
-            let first = letters.next().into_iter().flat_map(char::to_lowercase);
-            let camel = format!("{folder}{}", first.chain(letters).collect::<String>());
-            // No path names a file with another style, such as `changeAt.rs`.
-            found.extend([camel, stem.into()].into_iter().find(names_it));
         }
     }
     found

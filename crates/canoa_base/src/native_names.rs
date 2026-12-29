@@ -250,9 +250,9 @@ pub fn extern_file_name(path: &str, target: crate::Target) -> String {
     let (folder, name) = path.split_at(path.rfind('/').map_or(0, |at| at + 1));
     let name = match target {
         crate::Target::Ts => name.to_string(),
-        crate::Target::Rust => native_snake_name(&name.replace('-', "_")),
+        crate::Target::Rust => native_snake_name(&name.replace(['-', ' '], "_")),
         crate::Target::Swift | crate::Target::Kotlin => name
-            .split(['-', '_'])
+            .split(['-', '_', ' '])
             .flat_map(|word| {
                 let mut letters = word.chars();
                 let first = letters.next().into_iter().flat_map(char::to_uppercase);
@@ -261,6 +261,33 @@ pub fn extern_file_name(path: &str, target: crate::Target) -> String {
             .collect(),
     };
     format!("{folder}{name}.{}", target.extension())
+}
+
+/// The one of `files` that the path of `extern_file_name` names: the file with that path, else the first file of the same
+/// folder whose name differs only in upper case, `_`, `-` and spaces (FFI2).
+pub fn find_extern_file<'a>(
+    path: &str,
+    files: impl IntoIterator<Item = &'a str>,
+) -> Option<&'a str> {
+    let plain = |path: &str| {
+        let (folder, name) = path.split_at(path.rfind('/').map_or(0, |at| at + 1));
+        let letters = name.chars().filter(|c| !matches!(c, '_' | '-' | ' '));
+        format!(
+            "{folder}{}",
+            letters.flat_map(char::to_lowercase).collect::<String>()
+        )
+    };
+    let wanted = plain(path);
+    let mut other = None;
+    for file in files {
+        if file == path {
+            return Some(file);
+        }
+        if other.is_none() && plain(file) == wanted {
+            other = Some(file);
+        }
+    }
+    other
 }
 
 /// The Rust name of a top-level `const` or `let`, in every visibility (CD-rust-3).
@@ -337,6 +364,33 @@ mod native_names_tests {
                 names
             );
         }
+    }
+
+    #[test]
+    fn a_file_is_found_in_any_spelling() {
+        let names = [
+            "changeAt",
+            "ChangeAt",
+            "change_at",
+            "Change_at",
+            "change-at",
+            "change at",
+            "CHANGEAT",
+        ];
+        for target in crate::Target::ALL {
+            for written in names {
+                let wanted = extern_file_name(&format!("a/{written}"), target);
+                for name in names {
+                    let file = format!("a/{name}.{}", target.extension());
+                    let found = find_extern_file(&wanted, ["a/b.rs", "b/changeAt.rs", &file]);
+                    assert_eq!(found, Some(&*file), "{wanted}");
+                }
+            }
+        }
+        let files = ["changeAt.rs", "change_at.rs"];
+        assert_eq!(find_extern_file("change_at.rs", files), Some(files[1]));
+        assert_eq!(find_extern_file("changeat.rs", files), Some(files[0]));
+        assert_eq!(find_extern_file("change_at.kt", files), None);
     }
 
     #[test]

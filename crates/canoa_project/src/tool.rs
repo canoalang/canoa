@@ -322,7 +322,9 @@ fn extern_file(snapshot: &Snapshot, file: FileId, name: &str, tool: Tool) -> Opt
             _ => None,
         })?;
     let spec = canoa_base::extern_file_name(path, target);
-    canoa_ir::relative_specifier(snapshot.path(file), &spec)
+    let path = canoa_ir::relative_specifier(snapshot.path(file), &spec)?;
+    let found = crate::workspace::find_native(&snapshot.natives, &path);
+    Some(found.map_or(path.clone(), Into::into))
 }
 fn host_name(snapshot: &Snapshot, tool: Tool) -> String {
     let project = snapshot.project();

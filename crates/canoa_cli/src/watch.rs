@@ -223,7 +223,9 @@ impl State {
         let mut files = BTreeSet::new();
         for path in paths {
             let path = normalize(path);
-            native_changed |= native_files.contains(&workspace_path(&self.root, &path));
+            let own = workspace_path(&self.root, &path);
+            native_changed |= (native_files.iter())
+                .any(|wanted| canoa_base::find_extern_file(wanted, [&*own]).is_some());
             if let Some(source) = &ts_source {
                 let native = path.starts_with(source)
                     && !path.file_name().and_then(|s| s.to_str()).is_some_and(|s| {

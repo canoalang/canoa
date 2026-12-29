@@ -68,13 +68,14 @@ pub struct EmitOptions {
     pub platform: Option<Platform>,
     /// Swift module or Kotlin base package from the root project.
     pub native: Option<Box<str>>,
-    /// The hand-written files that the modules import from `rust:`, `swift:` or `kotlin:` (FFI4).
+    /// The hand-written files that the modules import from `rust:`, `swift:` or `kotlin:` (FFI4) or name in an
+    /// `extern fn` (FFI2), sorted by `source`.
     pub native_files: Vec<NativeFile>,
     /// Entry-module output of an asynchronous program (ASY6).
     pub uses_async: bool,
 }
 
-/// A hand-written native file of a package that `build` copies into the output (FFI4).
+/// A hand-written native file of a package. `build` copies it into the output, but not on TypeScript (FFI4).
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct NativeFile {
     /// Its workspace path.
@@ -89,6 +90,8 @@ impl EmitOptions {
     /// The file that the relative specifier `spec` names in the module at `from`; `None` for a native module.
     pub fn native_file(&self, from: &str, spec: &str) -> Option<&NativeFile> {
         let source = relative_specifier(from, spec)?;
+        let sources = self.native_files.iter().map(|file| &*file.source);
+        let source = canoa_base::find_extern_file(&source, sources)?;
         self.native_files
             .iter()
             .find(|file| *file.source == *source)

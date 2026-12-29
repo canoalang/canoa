@@ -537,7 +537,8 @@ null
 TypeScript takes `fileSize` from `size.ts`, and Rust takes `file_size` from `size.rs`: Rust names are
 in snake case. For the other two targets add `Size.swift` and `Size.kt`. File names have the style of
 their language too: `"./fileSize"` is `fileSize.ts`, `file_size.rs`, `FileSize.swift` and
-`FileSize.kt`. Only the targets of your `canoa.json` need a file. A target with a raw entry
+`FileSize.kt`. Another spelling, such as `FileSize.rs` or `"./file-size"`, is found too: case, `_`, `-`
+and spaces do not count. Only the targets of your `canoa.json` need a file. A target with a raw entry
 after the path, as in ``from "./size" { ts`...` }``, does not need the file. This works in a package
 that others use too: the [library example](../../examples/library/README.md) has a file for each
 target.

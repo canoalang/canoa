@@ -721,6 +721,19 @@ fn a_native_file_gives_its_names_and_the_members_of_its_types() {
         });
         assert_eq!(places.collect::<Vec<_>>().join(" "), wanted);
     }
+    // Each spelling of the path finds the file, under its name on the disk.
+    for spelling in ["OnlyOne", "only-one", "ONLY_ONE", "only one"] {
+        let text = format!("extern fn openIt(): int from \"./{spelling}\" {{ ts`1` }}\n");
+        scene.change("src/ui/main.cn", &text);
+        let params = scene.after("src/ui/main.cn", "fn openIt");
+        let answer = scene.request("textDocument/definition", params);
+        let uri = answer["result"][0]["uri"].as_str().unwrap();
+        assert!(uri.ends_with("/only_one.rs"), "{spelling}: {uri}");
+        let params = json!({"textDocument": scene.at("src/ui/main.cn", 0, 0)["textDocument"]});
+        let report = scene.request("textDocument/diagnostic", params).to_string();
+        assert!(!report.contains("for target `rust`"), "{report}");
+        assert!(report.contains("for target `swift`"), "{report}");
+    }
     // The definition of a name, and of the file.
     let text = "#if (kotlin) {\n  import { open } from \"kotlin:./Clock.kt\"\n}\n";
     scene.change("src/ui/main.cn", text);

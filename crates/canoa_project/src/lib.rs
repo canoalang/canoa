@@ -62,6 +62,7 @@ pub use canoa_ir::{EmitOptions, OutputFile, RuntimeNeeds, is_header_line, relati
 pub use canoa_emit_ts::{javascript, source_map};
 
 pub use canoa_base::{
-    Diagnostic, Platform, STACK_SIZE, Severity, Target, extern_file_name, native_camel_name,
+    Diagnostic, Platform, STACK_SIZE, Severity, Target, extern_file_name, find_extern_file,
+    native_camel_name,
 };
 pub use json::{cargo_diagnostics, cargo_package_id, swift_ios};

@@ -20,7 +20,8 @@ cd duration && canoa test   # the tests on the four targets, which must agree
   [change_at.rs](duration/src/change_at.rs), [ChangeAt.swift](duration/src/ChangeAt.swift) and
   [ChangeAt.kt](duration/src/ChangeAt.kt). `extern fn changedAt(...) from "./changeAt"` in `file.cn`
   calls the function of that name in the file of the target. Files and functions have the names that
-  each language uses, so Rust has `changed_at` in `change_at.rs`.
+  each language uses, so Rust has `changed_at` in `change_at.rs`. Another spelling of a file name, such as
+  `ChangeAt.rs` or `change-at.rs`, works too.
 - The native files give only the time. `age` is Canoa, so it is the same everywhere.
 - `#if (!browser)` leaves the module empty in a page, which has no files. A page can still import
   `duration/text`.

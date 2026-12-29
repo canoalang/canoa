@@ -19,7 +19,9 @@ use canoa_syntax::Parse;
 use crate::internal::{catch, declaration_error, error_types, validated};
 use crate::json::map_file;
 use crate::project::inside;
-use crate::workspace::{CheckKey, FactsKey, IrKey, OutKey, ROOT, Slot, Solved, module_path};
+use crate::workspace::{
+    CheckKey, FactsKey, IrKey, OutKey, ROOT, Slot, Solved, find_native, module_path,
+};
 use crate::{Snapshot, TargetConfig, target_name};
 
 #[derive(Clone, PartialEq, Debug)]
@@ -452,7 +454,9 @@ impl Snapshot {
                 .output_sources
                 .extend(project.iter().map(|file| (file.path.clone(), ROOT)));
             built.outputs.extend(project);
-            for file in &emit.native_files {
+            // A generated TypeScript module imports the file where it is.
+            let copies = (emit.native_files.iter()).filter(|_| target != Target::Ts);
+            for file in copies {
                 let text = self.natives[&file.source].clone();
                 built.outputs.push(OutputFile {
                     path: file.path.clone(),
@@ -525,26 +529,25 @@ impl Snapshot {
 
     /// The hand-written files that `irs` import or name on `target`, with their places in the output (FFI4).
     fn native_files(&self, target: Target, irs: &[Lowered<'_>]) -> Vec<NativeFile> {
-        // A generated TypeScript module imports the file where it is.
-        if target == Target::Ts {
-            return Vec::new();
-        }
         let sources: std::collections::BTreeSet<String> = irs
             .iter()
             .flat_map(|lowered| {
                 let imports = lowered.ir.foreign_imports.iter();
+                let path = |spec: &str| canoa_ir::relative_specifier(&lowered.ir.source.file, spec);
                 let imports = imports
                     .filter(|import| import.target == target)
-                    .map(|import| import.spec.to_string());
+                    .filter_map(move |import| path(&import.spec))
+                    .filter(|source| self.natives.contains_key(source.as_str()));
                 let items = lowered.ir.items.iter();
-                let named = items.filter_map(|item| match &item.kind {
-                    canoa_ir::ItemKind::Fn(func) => func.native_file(target),
+                let named = items.filter_map(move |item| match &item.kind {
+                    canoa_ir::ItemKind::Fn(func) => {
+                        find_native(&self.natives, &path(&func.native_file(target)?)?)
+                            .map(String::from)
+                    }
                     _ => None,
                 });
-                (imports.chain(named))
-                    .filter_map(|spec| canoa_ir::relative_specifier(&lowered.ir.source.file, &spec))
+                imports.chain(named)
             })
-            .filter(|source| self.natives.contains_key(source.as_str()))
             .collect();
         let extension = target.extension();
         let mut names = FxHashSet::default();
@@ -568,6 +571,11 @@ impl Snapshot {
                 .chars()
                 .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
                 .collect();
+                // `Change-At.rs` is a module, and rustc wants one in snake case.
+                let base = match target {
+                    Target::Rust => canoa_base::native_snake_name(&base),
+                    _ => base,
+                };
                 let mut name = base.clone();
                 let mut count = 1;
                 while !names.insert(name.clone()) {
@@ -1408,6 +1416,60 @@ mod tests {
                 .any(|(file, d)| *file == main && d.code == Code(2202)),
             "{found:?}"
         );
+    }
+
+    /// The file of an `extern fn` in any spelling: two modules that spell it in two ways share one copy.
+    #[test]
+    fn an_extern_file_has_any_spelling() {
+        let mut workspace = Workspace::new(1);
+        workspace.set_text(
+            "canoa.json",
+            Arc::from(r#"{"targets": {"ts": {"platform": "node"}, "rust": {}, "swift": {"module": "App"}, "kotlin": {"platform": "jvm", "package": "app"}}}"#),
+        );
+        workspace.set_text(
+            "src/a.cn",
+            Arc::from("export extern fn first(): int from \"./change at\"\n"),
+        );
+        workspace.set_text(
+            "src/main.cn",
+            Arc::from("import { first } from \"./a\"\nextern fn second(): int from \"./ChangeAt\"\nexport fn main() { print(first() + second()) }\n"),
+        );
+        workspace.set_natives(
+            [
+                "src/CHANGEAT.ts",
+                "src/Change-At.rs",
+                "src/change_at.swift",
+                "src/changeat.kt",
+            ]
+            .map(|path| (path.into(), Arc::from("package a")))
+            .into(),
+        );
+        for (target, copy, call) in [
+            (Target::Ts, None, "/CHANGEAT."),
+            (
+                Target::Rust,
+                Some("cn_native_change_at.rs"),
+                "crate::cn_native_change_at::second()",
+            ),
+            (Target::Swift, Some("cn_native_change_at.swift"), "second()"),
+            (
+                Target::Kotlin,
+                Some("cn_native_changeat.kt"),
+                "import a.second as cn_h_second",
+            ),
+        ] {
+            let built = workspace.snapshot().build(&request(Goal::Emit {
+                target,
+                platform: None,
+                emit: EmitOptions::default(),
+            }));
+            assert_eq!(built.diagnostics, Vec::new());
+            let paths = built.outputs.iter().map(|file| &*file.path);
+            let copies: Vec<_> = paths.filter(|path| path.starts_with("cn_native")).collect();
+            assert_eq!(copies, Vec::from_iter(copy));
+            let calls = |file: &OutputFile| file.text.contains(call);
+            assert!(built.outputs.iter().any(calls), "{:?}", built.outputs);
+        }
     }
 
     #[test]

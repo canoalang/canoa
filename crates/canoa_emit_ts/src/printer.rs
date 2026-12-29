@@ -978,7 +978,11 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
             continue;
         }
         let specifier = (func.native_file(Target::Ts))
-            .and_then(|spec| canoa_ir::relative_specifier(&ir.source.file, &spec))
+            .and_then(|spec| {
+                let file = options.native_file(&ir.source.file, &spec);
+                file.map(|file| file.source.to_string())
+                    .or_else(|| canoa_ir::relative_specifier(&ir.source.file, &spec))
+            })
             .map_or_else(
                 || host_specifier(&ir.source.file, options),
                 |path| project_file(&path),

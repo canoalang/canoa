@@ -227,14 +227,33 @@ pub fn load_natives(
     workspace: &mut canoa_project::Workspace,
     root: &Path,
 ) -> Result<(), HostError> {
+    let snapshot = workspace.snapshot();
+    let named = snapshot.extern_files().into_iter();
+    let mut paths = snapshot.native_imports();
+    paths.extend(named.map(|path| extern_file(root, &path)));
     let mut natives = canoa_project::Natives::new();
-    for path in workspace.snapshot().native_paths() {
+    for path in paths {
         if let Some(text) = read_text(&root.join(&path))? {
             natives.insert(path.into(), text);
         }
     }
     workspace.set_natives(natives);
     Ok(())
+}
+
+/// The workspace path, in the spelling of the disk, of the file that an `extern fn` names with `path`; `path` itself when
+/// there is none. A disk that ignores case finds a file under a name that another disk does not.
+pub fn extern_file(root: &Path, path: &str) -> String {
+    let (folder, _) = path.split_at(path.rfind('/').map_or(0, |at| at + 1));
+    // The caller reads the path next, and that reports a folder with no access.
+    let entries = folder_entries(&root.join(folder)).ok().flatten();
+    let files: Vec<_> = (entries.into_iter().flatten())
+        .filter(|(_, directory)| !directory)
+        .filter_map(|(path, _)| Some(format!("{folder}{}", path.file_name()?.to_str()?)))
+        .collect();
+    canoa_project::find_extern_file(path, files.iter().map(String::as_str))
+        .unwrap_or(path)
+        .into()
 }
 
 fn is_source(path: &Path) -> bool {

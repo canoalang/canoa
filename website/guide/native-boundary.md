@@ -324,8 +324,9 @@ export fn greeting(): string {
 A function of the package itself stands beside its module, in one file for each target:
 `extern fn changedAt(path: string): int from "./changeAt"` calls the function of that name in
 `changeAt.ts`, `change_at.rs`, `ChangeAt.swift` or `ChangeAt.kt`: each file has the name style of its
-language, and only the targets of your `canoa.json` need one. Such code also works in `canoa run`, in
-`canoa test` and in a package that others use.
+language. Case, `_`, `-` and spaces do not count, so `ChangeAt.rs` and `"./change-at"` work too. Only
+the targets of your `canoa.json` need a file. Such code also works in `canoa run`, in `canoa test` and
+in a package that others use.
 
 - Canoa does not read host files or raw text; the target compilers check them.
   `canoa check` runs the project's `tsc` when the project has the `typescript` package,
