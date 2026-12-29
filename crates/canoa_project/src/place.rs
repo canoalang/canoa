@@ -62,6 +62,168 @@ pub struct Placed {
     pub expose: Option<String>,
 }
 
+impl PlaceError {
+    /// The diagnostic of the error: one code for the form of a function, one for its backend and
+    /// one for the backend itself.
+    pub fn diagnostic(&self) -> canoa_base::Diagnostic {
+        let code = match self.name {
+            "unknown-backend" | "server-function-without-backend" | "file-in-two-backends" => 5114,
+            "backend-without-main" | "transport-not-found" | "transport-form" => 5115,
+            _ => 5113,
+        };
+        canoa_base::Diagnostic::new(canoa_base::Code(code), self.span, self.message.clone())
+    }
+}
+
+/// The build unit of a workspace.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub enum Side {
+    /// No unit: every body stays. The editor, the formatter and the tests.
+    #[default]
+    Whole,
+    /// The targets of `targets`.
+    Callers,
+    Backend(Box<str>),
+}
+
+/// The import that leads from the file at `from` to the module at `to`, a workspace path with no
+/// extension. Both are in one source folder.
+fn relative_import(from: &str, to: &str) -> String {
+    let from: Vec<&str> = from.split('/').collect();
+    let to: Vec<&str> = to.split('/').collect();
+    let folder = &from[..from.len() - 1];
+    let same = folder.iter().zip(&to[..to.len() - 1]).take_while(|(a, b)| a == b).count();
+    let mut out = if folder.len() == same { "./".to_string() } else { "../".repeat(folder.len() - same) };
+    out.push_str(&to[same..].join("/"));
+    out
+}
+
+fn without_extension(path: &str) -> &str {
+    path.strip_suffix(".cn").or_else(|| path.strip_suffix(".canoa")).unwrap_or(path)
+}
+
+/// Places every source file of a project for one side. `raw` holds the texts as the files have
+/// them, by workspace path. Gives the text of each file for the compiler, and the errors by path.
+pub(crate) fn place_all(
+    project: &crate::Project,
+    side: &Side,
+    raw: &std::collections::BTreeMap<Box<str>, std::sync::Arc<str>>,
+) -> (Vec<(Box<str>, std::sync::Arc<str>)>, Vec<(Box<str>, canoa_base::Diagnostic)>) {
+    let mut texts = Vec::new();
+    let mut errors = Vec::new();
+    let owner = |path: &str| {
+        (project.packages.iter())
+            .filter(|p| crate::project::inside(path, &p.source))
+            .max_by_key(|p| p.source.len())
+    };
+    // The module of a transport, as a workspace path with no extension.
+    let transport_path = |transport: &str| -> Option<(String, &crate::Package)> {
+        let (name, rest) = transport.split_once('/')?;
+        let package = project.packages.iter().find(|p| &*p.name == name)?;
+        Some((format!("{}/{rest}", package.source), package))
+    };
+    let mut backends = Vec::new();
+    for config in &project.backends {
+        let found = transport_path(&config.transport).and_then(|(path, _)| {
+            [".cn", ".canoa"].iter().find_map(|ext| raw.get(format!("{path}{ext}").as_str()))
+        });
+        let mut local = false;
+        match found {
+            Some(text) => {
+                local = exports(text, "local");
+                for function in ["expose", "invoke"] {
+                    if !exports(text, function) {
+                        let message = format!(
+                            "The transport module `{}` of the backend `{}` exports no function `{function}`.",
+                            config.transport, config.name
+                        );
+                        let error = PlaceError { name: "transport-form", span: Span::new(0, 0), message };
+                        errors.push(("canoa.json".into(), error.diagnostic()));
+                    }
+                }
+            }
+            None if !raw.is_empty() => {
+                let message = format!(
+                    "The transport module `{}` of the backend `{}` is not found. It is `<package>/<module>`, and the package is this one or a dependency.",
+                    config.transport, config.name
+                );
+                let error = PlaceError { name: "transport-not-found", span: Span::new(0, 0), message };
+                errors.push(("canoa.json".into(), error.diagnostic()));
+            }
+            None => {}
+        }
+        backends.push(Backend {
+            name: config.name.to_string(),
+            transport: config.transport.to_string(),
+            local,
+            options: config.options.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            include: config.include.iter().map(|p| p.to_string()).collect(),
+        });
+    }
+    let unit = match side {
+        Side::Whole => Unit::Local,
+        Side::Callers => Unit::Caller,
+        Side::Backend(name) => Unit::Backend(name),
+    };
+    let entry = match side {
+        Side::Backend(name) => (project.backends.iter())
+            .find(|b| &b.name == name)
+            .and_then(|b| b.main.as_ref())
+            .and_then(|(main, _)| crate::project::candidates(main).into_iter().find(|p| raw.contains_key(p.as_str()))),
+        _ => None,
+    };
+    // The import of each transport differs by file: a module of the same package is a relative path.
+    let place = |path: &str, text: &str, exposes: Option<&[(String, String)]>| {
+        let Some(package) = owner(path) else {
+            return Placed { text: text.into(), errors: Vec::new(), expose: None };
+        };
+        let mut backends = backends.clone();
+        for backend in &mut backends {
+            if let Some((to, home)) = transport_path(&backend.transport)
+                && home.name == package.name
+            {
+                backend.transport = relative_import(path, &to);
+            }
+        }
+        let name = format!("{}/{}", package.name, crate::workspace::module_path(path, &package.source));
+        let placement = Placement { backends: &backends, default: project.default_backend.as_deref(), unit };
+        rewrite(text, &placement, &Module { path, name: &name, exposes })
+    };
+    let mut exposes: Vec<(String, String)> = Vec::new();
+    let mut push = |path: &Box<str>, text: &std::sync::Arc<str>, placed: Placed, texts: &mut Vec<_>| {
+        if placed.errors.is_empty() {
+            let text = if placed.text == **text { text.clone() } else { placed.text.into() };
+            texts.push((path.clone(), text));
+        } else {
+            // The file stays as it is: the lines of the errors are the lines of the source.
+            texts.push((path.clone(), text.clone()));
+            errors.extend(placed.errors.iter().map(|e| (path.clone(), e.diagnostic())));
+        }
+    };
+    for (path, text) in raw {
+        if entry.as_deref() == Some(&**path) {
+            continue;
+        }
+        let placed = place(path, text, None);
+        if let (Some(function), Some(entry), Some(package)) = (&placed.expose, &entry, owner(path)) {
+            let import = if owner(entry).is_some_and(|home| home.name == package.name) {
+                relative_import(entry, without_extension(path))
+            } else {
+                format!("{}/{}", package.name, crate::workspace::module_path(path, &package.source))
+            };
+            exposes.push((import, function.clone()));
+        }
+        push(path, text, placed, &mut texts);
+    }
+    if let Some(entry) = entry
+        && let Some((path, text)) = raw.get_key_value(entry.as_str())
+    {
+        let placed = place(path, text, Some(&exposes));
+        push(path, text, placed, &mut texts);
+    }
+    (texts, errors)
+}
+
 /// The name of the function that exposes the server functions of a module.
 pub fn expose_name(module: &str) -> String {
     let mut name = String::from("canoaExpose");
@@ -76,14 +238,14 @@ pub fn concerns(text: &str) -> bool {
     text.contains("server")
 }
 
-/// True when the module exports a function `local`: the transport offers the call inside a backend.
-pub fn exports_local(text: &str) -> bool {
+/// True when the module declares a function with this name.
+fn exports(text: &str, name: &str) -> bool {
     let (tokens, _) = lex(text);
     let words = significant(&tokens);
     words.windows(2).any(|pair| {
         tokens.kind(pair[0]) == K::FnKw
             && tokens.kind(pair[1]) == K::Ident
-            && token_text(text, &tokens, pair[1]) == "local"
+            && token_text(text, &tokens, pair[1]) == name
     })
 }
 

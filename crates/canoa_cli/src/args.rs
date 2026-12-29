@@ -31,12 +31,14 @@ Options:
   --help                          Print this text
 
 Options of check:
+  --backend <name>                Build a backend of canoa.json in the place of its targets
   --compile                       Also run the native target compilers (a missing tool is an error)
   --copies                        List the copies of the ownership pass, of the files given or of all files
   --ownership on|off              With --copies: ownership optimizations (default: on)
   --facts normal|conservative     With --copies: inferred or conservative facts (default: normal)
 
 Options of build:
+  --backend <name>                Build a backend of canoa.json in the place of its targets
   --target ts|rust|swift|kotlin   Build one target of canoa.json (default: all)
   --out-dir <dir>                 Write the files of that target into this folder
   --debug | --release             Build in debug mode (the default) or release mode
@@ -44,6 +46,7 @@ Options of build:
   --facts normal|conservative     Inferred or conservative facts (default: normal)
 
 Options of watch:
+  --backend <name>                Build a backend of canoa.json in the place of its targets
   --target ts|rust|swift|kotlin   Build one target of canoa.json (default: all)
   --out-dir <dir>                 Write the files of that target into this folder
   --debug | --release             Build in debug mode (the default) or release mode
@@ -54,6 +57,7 @@ Options of sync:
   --debug | --release             Record the APIs of debug mode (the default) or release mode
 
 Options of run:
+  --backend <name>                Build a backend of canoa.json in the place of its targets
   --target ts|rust|swift|kotlin   Run one target (default: the first of canoa.json)
   --debug | --release             Build in debug mode (the default) or release mode
   --ownership on|off              Ownership optimizations (default: on)
@@ -184,6 +188,8 @@ pub(crate) struct Args {
     pub compile: bool,
     /// `check --copies`, with the files given.
     pub copies: Option<Vec<PathBuf>>,
+    /// `--backend`: the backend of `canoa.json` to build in the place of its targets.
+    pub backend: Option<String>,
 }
 
 /// `None` for `--help`.
@@ -260,6 +266,7 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
     let mut timings = false;
     let mut compile = false;
     let mut copies = false;
+    let mut backend = None;
     let mut check_files: Vec<PathBuf> = Vec::new();
     let mut ownership = true;
     let mut facts = FactsMode::Inferred;
@@ -367,6 +374,19 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
                                 )
                                 .into()),
                             };
+                    }
+                    (
+                        "backend",
+                        Command::Check
+                        | Command::Build { .. }
+                        | Command::Watch { .. }
+                        | Command::Run { .. },
+                    ) => {
+                        let name = parser.value()?.string()?;
+                        if name.is_empty() {
+                            return Err("`--backend` needs the name of a backend".into());
+                        }
+                        backend = Some(name);
                     }
                     (
                         "target",
@@ -514,6 +534,7 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
         facts,
         compile,
         copies: copies.then_some(check_files),
+        backend,
     }))
 }
 

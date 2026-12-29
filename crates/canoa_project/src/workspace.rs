@@ -27,8 +27,8 @@ pub struct Project {
     /// The backends of server functions of the root `canoa.json` (proposal B-06).
     pub backends: Vec<crate::project::BackendConfig>,
     pub default_backend: Option<Box<str>>,
-    /// The backend that this workspace builds, when it builds one.
-    pub backend: Option<Box<str>>,
+    /// The build unit of this workspace.
+    pub side: crate::place::Side,
     pub configs: Configs,
     /// The thread count of `par_map`.
     pub threads: usize,
@@ -93,8 +93,12 @@ pub struct Workspace {
     project: Arc<Project>,
     root_folder: Box<str>,
     project_file: ProjectFile,
-    /// The backend to build: its target and its `main` stand for those of the root package.
-    backend: Option<Box<str>>,
+    /// The build unit. For a backend, its target and its `main` stand for those of the root package.
+    side: crate::place::Side,
+    /// The source texts as the files have them, when the workspace builds a unit.
+    raw: std::collections::BTreeMap<Box<str>, Arc<str>>,
+    raw_changed: bool,
+    place_errors: Vec<(FileId, Diagnostic)>,
     project_errors: Vec<(FileId, Diagnostic)>,
     project_gen: u64,
     missing_folders: Vec<Box<str>>,
@@ -135,9 +139,9 @@ pub(crate) struct Unit {
 
 impl Workspace {
     /// Host-provided root path, used only for textual package identities and default name.
-    /// Builds the backend `name` in the place of the targets of `canoa.json` (proposal B-06).
-    pub fn set_backend(&mut self, name: Option<&str>) {
-        self.backend = name.map(Box::from);
+    /// Chooses the build unit (proposal B-06). Call it before the first text.
+    pub fn set_side(&mut self, side: crate::place::Side) {
+        self.side = side;
         self.project_changed = true;
         self.changed = true;
         self.last = None;
@@ -169,13 +173,16 @@ impl Workspace {
                 targets: Vec::new(),
                 backends: Vec::new(),
                 default_backend: None,
-                backend: None,
+                side: Default::default(),
                 configs: Configs::default(),
                 threads: threads.max(1),
             }),
             root_folder: "".into(),
             project_file: read_project("", &[]),
-            backend: None,
+            side: Default::default(),
+            raw: Default::default(),
+            raw_changed: false,
+            place_errors: Vec::new(),
             project_errors: Vec::new(),
             project_gen: 0,
             missing_folders: Vec::new(),
@@ -214,15 +221,38 @@ impl Workspace {
             }
             return file;
         }
+        if self.side != crate::place::Side::Whole {
+            // The compiler reads the text that `snapshot` places for the unit.
+            if self.raw.get(path) != Some(&text) {
+                self.raw.insert(path.into(), text);
+                self.raw_changed = true;
+                self.changed = true;
+            }
+            return file;
+        }
+        self.set_placed(file, path, text);
+        file
+    }
+
+    fn set_placed(&mut self, file: FileId, path: &str, text: Arc<str>) {
         if let Some(slot) = &self.slots[file.0 as usize]
             && !slot.not_utf8
             && slot.text == text
         {
-            return file;
+            return;
         }
         let (parse, hir) = step1(file, &text);
         self.put(file, path, text, parse, hir, false);
-        file
+    }
+
+    /// Places the texts of the files for the build unit.
+    fn place(&mut self) {
+        let (texts, errors) = crate::place::place_all(&self.project, &self.side, &self.raw);
+        for (path, text) in texts {
+            let file = self.id(&path);
+            self.set_placed(file, &path, text);
+        }
+        self.place_errors = errors.into_iter().map(|(path, error)| (self.id(&path), error)).collect();
     }
 
     /// A source file whose bytes are not UTF-8: `prefix` is the valid text before the first bad byte.
@@ -281,6 +311,9 @@ impl Workspace {
         if file.is_declaration() {
             return;
         }
+        if self.raw.remove(path).is_some() {
+            self.raw_changed = true;
+        }
         if self.projects.contains_key(&file) {
             Arc::make_mut(&mut self.projects).remove(&file);
             self.project_changed = true;
@@ -308,7 +341,7 @@ impl Workspace {
             let build_files = self.build_files.get(ROOT_PATH);
             self.project_file = read_project(&text, build_files.map_or(&[], |files| files));
             let backends = self.project_file.backends.clone();
-            if let Some(name) = &self.backend
+            if let crate::place::Side::Backend(name) = &self.side
                 && let Some(backend) = backends.iter().find(|backend| &backend.name == name)
             {
                 self.project_file.targets = vec![backend.target.clone()];
@@ -333,11 +366,15 @@ impl Workspace {
                 targets: self.project_file.targets.clone(),
                 backends,
                 default_backend: self.project_file.default_backend.clone(),
-                backend: self.backend.clone(),
+                side: self.side.clone(),
                 threads: self.project.threads,
             });
             self.project_gen += 1;
         }
+        if self.side != crate::place::Side::Whole && (self.project_changed || self.raw_changed) {
+            self.place();
+        }
+        self.raw_changed = false;
         if self.project_changed || self.summaries_changed {
             self.find_unit();
         }
@@ -420,6 +457,7 @@ impl Workspace {
             .collect();
 
         let mut diagnostics = self.project_errors.clone();
+        diagnostics.extend(self.place_errors.iter().cloned());
         let mut modules = FxHashMap::default();
         let mut by_module: FxHashMap<Box<str>, FileId> = FxHashMap::default();
         let mut by_native: FxHashMap<String, FileId> = FxHashMap::default();

@@ -28,7 +28,7 @@ use canoa_base::{Diagnostic, FileId, Platform, Severity, Target};
 use canoa_host::{HostError, MANIFEST, Stopwatch};
 use canoa_project::{
     BuildOptions, CliMessage, EmitOptions, Files, Goal, Manifest, OutputFile, Project, Request,
-    Snapshot, Workspace, diagnostics_json, plan_writes, target_name,
+    Side, Snapshot, Workspace, diagnostics_json, plan_writes, target_name,
 };
 
 use crate::args::{Args, Command};
@@ -644,7 +644,7 @@ fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
     }
     let clock = Stopwatch::start();
     let (root, text) = find_root(cwd)?;
-    let mut workspace = load(&root, text, report, clock)?;
+    let mut workspace = load(&root, text, side(args), report, clock)?;
     let snapshot = workspace.snapshot();
     report.snapshot = Some(snapshot.clone());
     report.diagnostics.extend(snapshot.project_diagnostics());
@@ -1097,13 +1097,29 @@ fn find_root(cwd: &Path) -> Result<(PathBuf, Arc<str>), Failure> {
 }
 
 /// One workspace with the root `canoa.json` and every source file of its source folder (section 12.8).
+/// The build unit of a command (proposal B-06): a backend, or the targets of `canoa.json`. The
+/// commands that write the sources back, and the tests, read every module whole.
+fn side(args: &Args) -> Side {
+    match (&args.backend, &args.command) {
+        (Some(name), _) => Side::Backend(name.as_str().into()),
+        (None, Command::Format { .. } | Command::Fix { .. } | Command::Test { .. }) => Side::Whole,
+        (None, _) => Side::Callers,
+    }
+}
+
 fn load(
     root: &Path,
     text: Arc<str>,
+    side: Side,
     report: &mut Report,
     project_clock: Stopwatch,
 ) -> Result<Workspace, String> {
     let mut workspace = Workspace::new(canoa_host::threads());
+    let backend = match &side {
+        Side::Backend(name) => Some(name.clone()),
+        _ => None,
+    };
+    workspace.set_side(side);
     workspace.set_root_folder(&root.to_string_lossy().replace('\\', "/"));
     workspace.set_text("canoa.json", text);
     workspace.set_build_files(
@@ -1111,6 +1127,17 @@ fn load(
         canoa_host::build_files(&root.join("canoa.json")),
     );
     let mut project = workspace.snapshot();
+    if let Some(name) = backend
+        && !project.project().backends.iter().any(|b| b.name == name)
+        && !project.project_diagnostics().iter().any(|(_, d)| d.severity == Severity::Error)
+    {
+        let names: Vec<_> = (project.project().backends.iter()).map(|b| format!("`{}`", b.name)).collect();
+        return Err(if names.is_empty() {
+            format!("`--backend {name}`: `canoa.json` has no `backends`.")
+        } else {
+            format!("`--backend {name}`: the backends of `canoa.json` are {}.", names.join(", "))
+        });
+    }
     let mut loaded = vec!["canoa.json".to_string()];
     loop {
         let paths: Vec<_> = project

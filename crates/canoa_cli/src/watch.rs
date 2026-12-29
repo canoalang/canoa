@@ -17,7 +17,7 @@ pub(super) fn run(args: &Args, cwd: &Path) -> Out {
 fn serve(args: &Args, cwd: &Path) -> Result<u8, Failure> {
     let mut report = Report::default();
     let (root, text) = find_root(cwd)?;
-    let workspace = load(&root, text, &mut report, Stopwatch::start())?;
+    let workspace = load(&root, text, side(args), &mut report, Stopwatch::start())?;
     let mut state = State {
         root,
         workspace,

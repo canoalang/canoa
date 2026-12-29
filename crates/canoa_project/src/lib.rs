@@ -49,6 +49,7 @@ pub use project::{
 };
 pub use tool::{Tool, ToolFile, ToolPlace, map_tool_errors};
 pub use typescript::*;
+pub use place::Side;
 pub use workspace::{Package, Project, ROOT, Slot, Snapshot, TargetConfig, Workspace};
 pub use write::{Manifest, WritePlan, fnv1a64, plan_writes};
 

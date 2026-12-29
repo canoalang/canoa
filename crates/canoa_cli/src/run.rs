@@ -51,7 +51,7 @@ fn prepare(
     };
     let clock = Stopwatch::start();
     let (root, text) = find_root(cwd)?;
-    let mut workspace = load(&root, text, report, clock)?;
+    let mut workspace = load(&root, text, side(args), report, clock)?;
     let snapshot = workspace.snapshot();
     report.snapshot = Some(snapshot.clone());
     report.diagnostics.extend(snapshot.project_diagnostics());
