@@ -815,14 +815,12 @@ pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)
         Language::Rust => chain::uses(text)?,
         _ => Vec::new(),
     };
-    let near = uses.iter().map(|(_, a, b, c)| (&**a, &**b, &**c));
-    let imports: Vec<_> = near.chain(imports.iter().copied()).collect();
     let values = Values {
         ctx,
         target,
         params: params.collect(),
+        uses,
         imports: &imports,
-        blocks: uses.iter().map(|(block, ..)| *block).collect(),
         with: RefCell::default(),
         left: Cell::new(VALUES),
         types: Types::new(text),
@@ -837,7 +835,7 @@ pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)
     }
     let (path, _) = raw_path(before)?;
     let of = Native {
-        ty: native_name(&imports, target, path)?,
+        ty: native_name(&values.imports(text.len())?, target, path)?,
         arguments: Vec::new(),
         value: false,
         steps: Vec::new(),
@@ -864,9 +862,10 @@ struct Values<'a> {
     ctx: &'a Ctx<'a>,
     target: Language,
     params: Vec<(&'a str, canoa_check::TypeExprId)>,
-    /// First those of the `use` of the text, each with the place in `blocks` from which its block is open.
+    /// The names that the `use` of the text takes, each with its block.
+    uses: Vec<(std::ops::Range<usize>, (String, String, String))>,
+    /// Those of the file.
     imports: &'a [(&'a str, &'a str, &'a str)],
-    blocks: Vec<usize>,
     /// The other values that the steps name.
     with: RefCell<Vec<ForeignValue>>,
     /// The values that this question can still read.
@@ -875,9 +874,17 @@ struct Values<'a> {
 }
 
 impl Values<'_> {
-    /// The imports for a name at this place: a `use` is for the whole block that has it, and for no text before.
-    fn imports(&self, at: usize) -> &[(&str, &str, &str)] {
-        &self.imports[self.blocks.partition_point(|block| *block > at)..]
+    /// The imports for a name at this place, the nearest one first: a `use` is for the block that has it. `None` when
+    /// they are too many: each word of a type is a search in them.
+    fn imports(&self, at: usize) -> Option<Vec<(&str, &str, &str)>> {
+        let uses = self.uses.iter().filter(|(block, _)| block.contains(&at));
+        let uses = uses.map(|(_, (module, name, local))| (&**module, &**name, &**local));
+        let mut found: Vec<_> = uses.take(chain::PLACES + 1).collect();
+        if found.len() > chain::PLACES {
+            return None;
+        }
+        found.extend(self.imports);
+        Some(found)
     }
 
     /// A value of a type that the text writes at this place, with the steps after it.
@@ -896,7 +903,7 @@ impl Values<'_> {
             return None;
         }
         let steps = self.steps(ty.trim_end().ends_with(['?', '!']), steps);
-        let (ty, arguments) = written(self.imports(at), self.target, ty)?;
+        let (ty, arguments) = written(&self.imports(at)?, self.target, ty)?;
         Some(Native {
             ty,
             arguments,
@@ -915,12 +922,12 @@ impl Values<'_> {
     }
 
     /// A step with the modules of its type arguments: `<File>(1)` is `<java.io.File>(1)`.
-    fn call(&self, at: usize, step: &str) -> String {
+    fn call(&self, imports: &[(&str, &str, &str)], step: &str) -> String {
         let list = step.find('<').zip(step.rfind('>'));
         let Some((open, close)) = list else {
             return step.into();
         };
-        let list = with_modules(self.imports(at), self.target, &step[open..close]);
+        let list = with_modules(imports, self.target, &step[open..close]);
         format!("{}{list}{}", &step[..open], &step[close..])
     }
 
@@ -985,15 +992,18 @@ impl Values<'_> {
         if scope.declares_type(first, &self.types) {
             return Ok(None);
         }
+        let Some(imports) = self.imports(text.len()) else {
+            return Ok(None);
+        };
         // The steps from a word of the path on.
         let after = |from: usize| {
             let mut steps = path[from..].to_vec();
             if let Some(called) = called
                 && let Some(last) = steps.last_mut()
             {
-                last.push_str(&self.call(text.len(), called));
+                last.push_str(&self.call(&imports, called));
             }
-            steps.extend(chain.steps.iter().map(|step| self.call(text.len(), step)));
+            steps.extend(chain.steps.iter().map(|step| self.call(&imports, step)));
             steps
         };
         let alone = path.len() == 1 && called.is_some();
@@ -1069,12 +1079,10 @@ impl Values<'_> {
             // A function of a module.
             None if called.is_some() => {
                 let whole = path.join(separator);
-                let Some((modules, name)) =
-                    native_name(self.imports(text.len()), self.target, &whole)
-                else {
+                let Some((modules, name)) = native_name(&imports, self.target, &whole) else {
                     return Ok(None);
                 };
-                let called = self.call(text.len(), called.map_or("", |called| called));
+                let called = self.call(&imports, called.map_or("", |called| called));
                 let steps = [vec![name + &called], after(path.len())].concat();
                 return Ok(Some(Native {
                     ty: (modules, String::new()),
@@ -1089,7 +1097,7 @@ impl Values<'_> {
             chain
                 .steps
                 .iter()
-                .map(|step| self.call(text.len(), step))
+                .map(|step| self.call(&imports, step))
                 .collect()
         } else {
             after(end)
@@ -1097,11 +1105,7 @@ impl Values<'_> {
         if steps.is_empty() && !value {
             return Err(OfType);
         }
-        let ty = native_name(
-            self.imports(text.len()),
-            self.target,
-            &path[..end].join(separator),
-        );
+        let ty = native_name(&imports, self.target, &path[..end].join(separator));
         Ok(ty.map(|ty| Native {
             ty,
             arguments: Vec::new(),

@@ -3,7 +3,9 @@
 use super::Language;
 use std::{
     cell::{OnceCell, RefCell},
+    cmp::Reverse,
     collections::HashMap,
+    ops::Range,
     rc::Rc,
 };
 
@@ -52,7 +54,7 @@ const LONGEST: usize = 20_000;
 /// The most brackets at the start of a value, and the most steps after it.
 const MOST: usize = 40;
 /// The most places of one name that one question reads.
-const PLACES: usize = 1000;
+pub(super) const PLACES: usize = 1000;
 /// The most characters of the pattern or of the list that declares a name.
 pub(super) const PATTERN: usize = 1000;
 
@@ -1163,41 +1165,60 @@ fn blocks(text: &str) -> (Vec<usize>, Vec<(usize, usize)>) {
     (open, closed)
 }
 
-/// A name that a `use` takes: the module, the name there, and the name here, after the shortest start of the text that
-/// has the block of the `use` open.
-type Used = (usize, String, String, String);
+/// A name that a `use` takes: the module, the name there, and the name here.
+type Used = (String, String, String);
 
-/// The names that the `use` of a text takes, the nearest one first: `use a::{b, c as d};` has `(0, a, b, b)`
-/// and `(0, a, c, d)`. `None` for a text that ends in a `use`, or that takes too many names.
-pub(super) fn uses(text: &str) -> Option<Vec<Used>> {
+/// The names that the `use` of a text takes, each with its block, the nearest one first: `use a::{b, c as d};` has
+/// `(a, b, b)` and `(a, c, d)`. `None` for a text that ends in a `use`.
+pub(super) fn uses(text: &str) -> Option<Vec<(Range<usize>, Used)>> {
     let mut found = Vec::new();
-    let scope = Scope::new(Language::Rust, text);
+    // The start of each open block, and the end of each closed one by its start.
+    let mut open = Vec::new();
+    let mut ends = HashMap::new();
     let mut from = 0;
-    while let Some(at) = text[from..].find("use").map(|at| from + at) {
-        from = at + 3;
-        let ahead = text[..at].trim_end();
-        let starts = ahead.is_empty()
-            || ahead.ends_with([';', '{', '}', ']', ')'])
-            || last_word(ahead).0 == "pub";
-        if !starts || !text[from..].starts_with(char::is_whitespace) || !scope.visible(at, 3) {
-            continue;
-        }
-        let block = scope.open.partition_point(|open| *open < at);
-        let block = block
-            .checked_sub(1)
-            .map_or(0, |block| scope.open[block] + 1);
-        from += tree(&text[from..], block, &mut found)?;
-        // Each word of a type is a search in these.
-        if found.len() > PLACES {
-            return None;
+    while let Some(at) = text[from..].find(['{', '}', 'u']).map(|at| from + at) {
+        from = at + 1;
+        match &text[at..from] {
+            "{" => open.push(from),
+            "}" => {
+                if let Some(start) = open.pop() {
+                    ends.insert(start, from);
+                }
+            }
+            _ => {
+                let rest = text[at..].strip_prefix("use");
+                let word = rest.is_some_and(|rest| rest.starts_with(char::is_whitespace));
+                if !word || text[..at].ends_with(part) {
+                    continue;
+                }
+                let ahead = text[..at].trim_end();
+                let starts = ahead.is_empty()
+                    || ahead.ends_with([';', '{', '}', ']', ')'])
+                    || last_word(ahead).0 == "pub";
+                if starts {
+                    let mut names = Vec::new();
+                    from = at + 3;
+                    from += tree(&text[from..], &mut names)?;
+                    let block = open.last().map_or(0, |start| *start);
+                    found.extend(names.into_iter().map(|name| (block, name)));
+                }
+            }
         }
     }
     found.reverse();
-    Some(found)
+    // A block is nearer than those around it, also than a `use` after it.
+    found.sort_by_key(|(block, _)| Reverse(*block));
+    let end = |start| ends.get(&start).map_or(usize::MAX, |end| *end);
+    let found = found.into_iter();
+    Some(
+        found
+            .map(|(start, name)| (start..end(start), name))
+            .collect(),
+    )
 }
 
 /// Adds the names of the tree after a `use`. The end of the tree, when the text goes on after it.
-fn tree(text: &str, block: usize, found: &mut Vec<Used>) -> Option<usize> {
+fn tree(text: &str, found: &mut Vec<Used>) -> Option<usize> {
     // The paths before each open `{`, the path of this name, and the word after its `as`.
     let mut open: Vec<String> = Vec::new();
     let (mut path, mut local) = (String::new(), None);
@@ -1235,7 +1256,7 @@ fn tree(text: &str, block: usize, found: &mut Vec<Used>) -> Option<usize> {
                     && local != Some("_")
                 {
                     let local = local.unwrap_or(name);
-                    found.push((block, module.into(), name.into(), local.into()));
+                    found.push((module.into(), name.into(), local.into()));
                 }
                 (path, local) = (String::new(), None);
                 if !(one == "," || one == "}" && open.pop().is_some()) {
@@ -3567,15 +3588,27 @@ mod tests {
             ("reuse a::B;\nuse_a::B;\nc.use a::B;", ""),
         ] {
             let found = uses(text).unwrap().into_iter();
-            let found: Vec<_> = found.map(|(_, a, b, c)| format!("{a} {b} {c}")).collect();
+            let found = found.filter(|(block, _)| block.end > text.len());
+            let found: Vec<_> = found.map(|(_, (a, b, c))| format!("{a} {b} {c}")).collect();
             assert_eq!(found.join(", "), wanted, "{text}");
         }
-        // The start of the block of each one.
-        let found = uses("use a::B;\n{ use a::C; }\n{ { use a::D;\n{ ").unwrap();
-        let found: Vec<_> = found.iter().map(|used| (used.0, &*used.3)).collect();
-        assert_eq!(found, [(27, "D"), (0, "B")]);
-        let many = "use a::B;\n".repeat(PLACES + 1);
-        for text in ["use a::B", "use a::B;\n{ use c::{D, E::", "use ", &many] {
+        // The block of each one.
+        let found = uses("use a::B;\n{ use a::C; }\n{ { use a::D;\n{ } use a::E;").unwrap();
+        let found: Vec<_> = found
+            .iter()
+            .map(|(block, name)| (block.clone(), &*name.2))
+            .collect();
+        let open = usize::MAX;
+        assert_eq!(
+            found,
+            [
+                (27..open, "E"),
+                (27..open, "D"),
+                (11..23, "C"),
+                (0..open, "B")
+            ]
+        );
+        for text in ["use a::B", "use a::B;\n{ use c::{D, E::", "use "] {
             assert!(uses(text).is_none(), "{text}");
         }
     }

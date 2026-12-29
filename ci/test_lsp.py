@@ -676,6 +676,11 @@ def native_packages(binary):
                  set(), {'area'}, '.'),
                 (types + 'extern fn f(): float { rust`use my_shapes::Circle; let r: Circle = q; { use other::Circle; r.|` swift`1` }\n',
                  {'area'}, set(), '.'),
+                # That of a branch is for its value.
+                (types + 'extern fn f(): float { rust`let r = if k { use other::{Circle}; Circle::new() } else { panic!() }; r.|` swift`1` }\n',
+                 set(), {'area'}, '.'),
+                (types + 'extern fn f(): float { rust`let r = if k { use my_shapes::Circle as C; C::new() } else { panic!() }; r.|` swift`1` }\n',
+                 {'area'}, set(), '.'),
                 # `:` in the code of Canoa opens no list.
                 ('fn f(value:|) {}\n', set(), {'int'}, ':'),
             ], 2):
