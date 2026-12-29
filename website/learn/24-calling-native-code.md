@@ -535,14 +535,16 @@ null
 ```
 
 TypeScript takes `fileSize` from `size.ts`, and Rust takes `file_size` from `size.rs`: Rust names are
-in snake case. For the other two targets add `size.swift` and `size.kt`. A target with a raw entry
+in snake case. For the other two targets add `Size.swift` and `Size.kt`. File names have the style of
+their language too: `"./fileSize"` is `fileSize.ts`, `file_size.rs`, `FileSize.swift` and
+`FileSize.kt`. Only the targets of your `canoa.json` need a file. A target with a raw entry
 after the path, as in ``from "./size" { ts`...` }``, does not need the file. This works in a package
 that others use too: the [library example](../../examples/library/README.md) has a file for each
 target.
 
 When the native names differ, or you need a type of the file, import the file instead:
 `import { sizeOf } from "ts:./size.ts"`, the same with `rust:` and `kotlin:`, and
-`import "swift:./size.swift"`, which names no function because all Swift files are one module. A raw
+`import "swift:./Size.swift"`, which names no function because all Swift files are one module. A raw
 entry of the `extern fn` then calls the name.
 
 The raw block above also shows when **not** to write native code: the function is plain arithmetic, and in Canoa it
@@ -1116,7 +1118,7 @@ Canoa checks the types, the numbers and the absent values. The rest is up to you
 | --- | --- |
 | ``extern fn f(x: int): int { ts`...` rust`...` }`` | a function with native text for each target |
 | `extern fn f(x: int): int` | a function of the host project |
-| `extern fn f(x: int): int from "./file"` | a function in `file.ts`, `file.rs`, `file.swift` and `file.kt` of the package |
+| `extern fn f(x: int): int from "./file"` | a function in `file.ts`, `file.rs`, `File.swift` and `File.kt` of the package |
 | `extern async fn f(): T` | an async native function; call it with `await` or `spawn` |
 | `extern fn f(): Result<T, Error>` | a native exception or `Err` becomes `.Err` |
 | `extern fn f(): T` | a native exception is the trap `foreign exception` |

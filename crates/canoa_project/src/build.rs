@@ -1300,7 +1300,7 @@ mod tests {
             "deps/lib/canoa.json",
             Arc::from(format!(r#"{{"name": "lib", {targets}}}"#)),
         );
-        let source = "import { one } from \"rust:./one.rs\"\nimport \"swift:./one.swift\"\nimport { one } from \"kotlin:./one.kt\"\nexport extern fn first(): int { rust`one()` swift`one()` kotlin`one()` }\n";
+        let source = "import { one } from \"rust:./one.rs\"\nimport \"swift:./One.swift\"\nimport { one } from \"kotlin:./One.kt\"\nexport extern fn first(): int { rust`one()` swift`one()` kotlin`one()` }\n";
         workspace.set_text("deps/lib/src/a.cn", Arc::from(source));
         workspace.set_text("src/b/c.cn", Arc::from(source.replace("first", "second")));
         let main = workspace.set_text(
@@ -1336,12 +1336,12 @@ mod tests {
             ),
             (
                 Target::Swift,
-                ["cn_native_b_one.swift", "cn_native_lib_one.swift"],
+                ["cn_native_b_One.swift", "cn_native_lib_One.swift"],
                 "",
             ),
             (
                 Target::Kotlin,
-                ["cn_native_b_one.kt", "cn_native_lib_one.kt"],
+                ["cn_native_b_One.kt", "cn_native_lib_One.kt"],
                 "import a.b.one\n",
             ),
         ] {
@@ -1366,7 +1366,11 @@ mod tests {
                 .find(|file| file.text.contains("econd()"))
                 .unwrap();
             assert!(module.text.contains(import), "{}", module.text);
-            assert!(!module.text.contains("./one"), "{}", module.text);
+            assert!(
+                !module.text.to_lowercase().contains("./one"),
+                "{}",
+                module.text
+            );
         }
 
         // The file form of an `extern fn`, in the root package and in a dependency, names the same files.

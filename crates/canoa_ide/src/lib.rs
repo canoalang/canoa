@@ -23,8 +23,9 @@ pub use completion::{
     Completion, CompletionKind, Completions, completion, import_head, repair, resolve_completion,
 };
 pub use foreign::{
-    ForeignCall, ForeignName, ForeignNames, ForeignPlace, ForeignValue, foreign_call,
-    foreign_hover, foreign_member, foreign_name, member_alone, raw_word, without_errors,
+    ExternFile, ForeignCall, ForeignName, ForeignNames, ForeignPlace, ForeignValue, extern_file,
+    foreign_call, foreign_hover, foreign_member, foreign_name, member_alone, raw_word,
+    without_errors,
 };
 pub use hints::{Hint, hints};
 pub use missing::missing_name_fixes;

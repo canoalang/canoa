@@ -99,6 +99,36 @@ pub(super) fn beside(file: &Path, target: Target, typed: &str) -> Vec<String> {
         .collect()
 }
 
+/// The paths that `from "./file"` of an `extern fn` can have: one for the files of every target, and the folders. The
+/// TypeScript file gives the spelling; without it, `change_at.rs` and `ChangeAt.swift` give `changeAt`.
+pub(super) fn stems(file: &Path, typed: &str) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    // `Target::ALL` starts with TypeScript.
+    for target in Target::ALL {
+        for name in beside(file, target, typed) {
+            if name.ends_with('/') {
+                found.push(name);
+                continue;
+            }
+            let names_it = |path: &String| canoa_project::extern_file_name(path, target) == name;
+            let Some(stem) = name.strip_suffix(extension(target)) else {
+                continue;
+            };
+            if found.iter().any(names_it) {
+                continue;
+            }
+            let (folder, own) = stem.split_at(stem.rfind('/').map_or(0, |at| at + 1));
+            let camel = canoa_project::native_camel_name(own);
+            let mut letters = camel.chars();
+            let first = letters.next().into_iter().flat_map(char::to_lowercase);
+            let camel = format!("{folder}{}", first.chain(letters).collect::<String>());
+            // No path names a file with another style, such as `changeAt.rs`.
+            found.extend([camel, stem.into()].into_iter().find(names_it));
+        }
+    }
+    found
+}
+
 /// The file that a relative specifier of TypeScript names: `./a`, `./a.js` and `./a.ts` can be one file.
 pub(super) fn typescript(path: &Path) -> Option<PathBuf> {
     let text = path.to_str()?;

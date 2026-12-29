@@ -1503,7 +1503,7 @@ impl Func {
     pub fn native_file(&self, target: Target) -> Option<String> {
         let file = self.native.as_ref()?.file.as_ref()?;
         self.is_hosted(target)
-            .then(|| format!("{file}.{}", target.extension()))
+            .then(|| canoa_base::extern_file_name(file, target))
     }
 
     /// Whether the function itself holds the native text, or calls the host function.

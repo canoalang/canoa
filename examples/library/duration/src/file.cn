@@ -4,8 +4,9 @@
   import * as time from "std:time"
 
   // The time of the last change, in milliseconds since 1970. A link gives the time of its file.
-  // Each target has the function in its own file: `file.ts`, `file.rs`, `file.swift` and `file.kt`.
-  extern fn changedAt(path: string): Result<int, Error> from "./file"
+  // Each target has the function in its own file: `changeAt.ts`, `change_at.rs`,
+  // `ChangeAt.swift` and `ChangeAt.kt`.
+  extern fn changedAt(path: string): Result<int, Error> from "./changeAt"
 
   /// The seconds since the last change of a file or folder, or null when it cannot be read.
   public fn age(path: string): int? {

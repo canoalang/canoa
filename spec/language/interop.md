@@ -463,24 +463,24 @@ Rules:
 An `extern fn` can name the hand-written file that holds its function (FFI2). After the signature it has `from` and a path with no extension:
 
 ```canoa
-extern fn changedAt(path: string): Result<int, Error> from "./file"
+extern fn changedAt(path: string): Result<int, Error> from "./changeAt"
 ```
 
 Each target finds the function by rules that this chapter already has. The table is for a declaration in `src/file.cn`:
 
 | Target | File | Function | How generated code reaches it |
 | --- | --- | --- | --- |
-| TypeScript | `src/file.ts` | `export function changedAt` | an `import` from the file, with the specifier of section 5.1, rule 4 |
-| Rust | `src/file.rs` | `pub fn changed_at` | the full path `crate::cn_native_file::changed_at` |
-| Swift | `src/file.swift` | `func changedAt`, not `private` | the plain name |
-| Kotlin | `src/file.kt` | `fun changedAt` | an `import` from the package that the file declares |
+| TypeScript | `src/changeAt.ts` | `export function changedAt` | an `import` from the file, with the specifier of section 5.1, rule 4 |
+| Rust | `src/change_at.rs` | `pub fn changed_at` | the full path `crate::cn_native_change_at::changed_at` |
+| Swift | `src/ChangeAt.swift` | `func changedAt`, not `private` | the plain name |
+| Kotlin | `src/ChangeAt.kt` | `fun changedAt` | an `import` from the package that the file declares |
 
 So the declaration above replaces four foreign imports and four raw entries. It is for a function that has one name and one signature on every target. A foreign import stays the form for a native package, because its names differ between the targets (section 5), and a raw entry stays the short form for one expression.
 
 Rules (CD-interop-54):
 
 1. **The path** starts with `./` or `../` and is relative to the folder of the Canoa source file. It has no target prefix and does not end in `.ts`, `.rs`, `.swift`, `.kt`, `.cn` or `.canoa`. Another path is the error `extern-file-path`. A path that leaves the source folder of the package is the error `import-leaves-source`.
-2. **The file.** For each target that the declaration uses the file form on, the compiler adds the extension of the target: `.ts`, `.rs`, `.swift` or `.kt`. A file that does not exist is the error `module-not-found` at the path, and the message names the target and the file. The build takes the file as section 5.1, rules 4 and 7 say: it imports a TypeScript file from its place and copies the file of the other targets. Several declarations and foreign imports that name one file give one copy.
+2. **The file.** For each target that the declaration uses the file form on, the compiler writes the last part of the path in the file style of the target language and adds the extension. TypeScript takes the name as written, because its projects use several styles, and adds `.ts`. Rust uses snake case with `.rs`, as MOD5 does for a function, and a `-` counts as a `_`. Swift and Kotlin join the words at `-` and `_`, each with a first capital letter, and add `.swift` or `.kt`. The folders of the path stay as written. No other spelling of a file is found, so one path names the same files on every system. A target that the project does not configure, or that an `#if` around the declaration leaves out, needs no file. A file that does not exist is the error `module-not-found` at the path, and the message names the target and the file. The build takes the file as section 5.1, rules 4 and 7 say: it imports a TypeScript file from its place and copies the file of the other targets. Several declarations and foreign imports that name one file give one copy.
 3. **The function** has the native name (MOD5) and the native signature (FFI9) of the declaration, as a host function has. It cannot be renamed. The compiler does not read the file to find it.
 4. **With raw entries.** A body of raw entries can follow the path. On a target with an entry the declaration uses the inline form, and the compiler does not look for the file of that target. On every other target it uses the file form, never the host form.
 
@@ -1740,7 +1740,7 @@ The codes are in `diagnostics.md`: CN4xxx, "targets and foreign code", and CN520
 | 3.9, 7.3 | error | `missing-in-configuration` | "`tap` does not exist on target rust, and on target swift when the system is not ios." |
 | 3.10 | error | `missing-in-configuration` | "`View` has no native type for target `kotlin`; add a `kotlin` entry or use it inside `#if`." |
 | 3.11 | error | `extern-file-path` | "The path of an `extern fn` starts with `./` or `../` and has no extension: `from \"./file\"`." |
-| 3.11 | error | `module-not-found` | "`changedAt` has no file for target `kotlin`: `src/file.kt` does not exist." |
+| 3.11 | error | `module-not-found` | "`changedAt` has no file for target `kotlin`: `src/ChangeAt.kt` does not exist." |
 | 4.1 | error (syntax) | `unterminated-raw-text` (`grammar.md`) | "This raw text has no closing fence of 2 backticks." |
 | 3.1, 4.1 | error (syntax), safe fix | `raw-tag-space` (`grammar.md`) | "No space stands between the tag and the fence." |
 | 4.1 | error (syntax) | `raw-text-place` (`grammar.md`) | "Raw text stands in an `extern` body or at the top level of a module. Raw expressions and raw statements are [later]." |
@@ -1851,5 +1851,5 @@ Each sentence marked (CD-interop-n) is a rule that the decisions did not fix and
 | CD-interop-51 | Two imports of one name, or an import and a declaration, in `#if` branches with disjoint sets are legal: functions and bindings with equal signatures, types with one declaration, foreign names always. An item that uses such a name is printed once for each native branch. | 7.2, 7.3 |
 | CD-interop-52 | Native code never changes the content of a `Bytes` that it gave to Canoa or got from Canoa: the type is shared, and no copy stands at the boundary. | 6.5, 9.5 |
 | CD-interop-53 | A relative `rust:`, `swift:` or `kotlin:` specifier names a hand-written file of the package, and the build writes a copy of it into the output. A library can then hold its native code in files of the language itself, and `canoa run` and `canoa test` run it. | 5.1 |
-| CD-interop-54 | An `extern fn` can name its hand-written file with `from` and a path with no extension. Each target adds its extension, the function has the name and the signature of the declaration, and a raw entry replaces the file on its target. The rest is the host form. | 3.11 |
+| CD-interop-54 | An `extern fn` can name its hand-written file with `from` and a path with no extension. Each target writes the file name in the style of its language and adds its extension, the function has the name and the signature of the declaration, and a raw entry replaces the file on its target. The rest is the host form. | 3.11 |
 | CD-interop-55 | On macOS, `canoa check --compile` builds a Swift package that lists iOS a second time, for the simulator of iOS: the build for macOS does not compile the branches of iOS. | 12.1 |

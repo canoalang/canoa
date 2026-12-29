@@ -580,11 +580,11 @@ fn a_native_file_gives_its_names_and_the_members_of_its_types() {
             "pub struct Clock { pub zones: Map<u8, Zone>, pub zone: Zone, secret: u8 }\nimpl Clock { pub fn new() -> Clock { todo!() } fn hidden(&self) {} }\npub struct Zone { pub id: u8 }\npub enum Mode { Fast, Slow }\npub fn open() -> Clock { todo!() }\nfn hidden() {}\n",
         ),
         (
-            "src/ui/clock.swift",
+            "src/ui/Clock.swift",
             "struct Clock {\n  let zone: Zone\n  private var secret = 1\n  static let shared = Clock(zone: Zone(id: 1))\n}\nstruct Zone { let id: Int }\nfunc open() -> Clock { Clock.shared }\nfileprivate func hidden() {}\n",
         ),
         (
-            "src/ui/clock.kt",
+            "src/ui/Clock.kt",
             "package app.clock\n\nclass Clock(val zone: Zone, private val secret: Int) : Base() {\n  companion object { fun system(): Clock = main }\n  class Zone(val id: Int)\n  private fun hidden() { val inner = 1 }\n}\nopen class Base { fun base(): Clock.Zone { return main.zone } }\nenum class Mode { FAST, SLOW; fun next(): Mode = FAST }\nval main = Clock(Clock.Zone(1), 1)\nfun open(): Clock = main\nprivate fun hidden() {}\n",
         ),
     ]);
@@ -625,44 +625,44 @@ fn a_native_file_gives_its_names_and_the_members_of_its_types() {
             "Mode::¦",
             "Fast Slow",
         ),
-        ("swift", "\"swift:./¦\"", "", "./clock.swift"),
-        ("swift", "\"swift:./clock.swift\"", "¦", "Clock Zone open"),
-        ("swift", "\"swift:./clock.swift\"", "Clock.shared.¦", "zone"),
-        ("swift", "\"swift:./clock.swift\"", "open().zone.¦", "id"),
-        ("kotlin", "{ open } from \"kotlin:./¦\"", "", "./clock.kt"),
+        ("swift", "\"swift:./¦\"", "", "./Clock.swift"),
+        ("swift", "\"swift:./Clock.swift\"", "¦", "Clock Zone open"),
+        ("swift", "\"swift:./Clock.swift\"", "Clock.shared.¦", "zone"),
+        ("swift", "\"swift:./Clock.swift\"", "open().zone.¦", "id"),
+        ("kotlin", "{ open } from \"kotlin:./¦\"", "", "./Clock.kt"),
         (
             "kotlin",
-            "{ ¦ } from \"kotlin:./clock.kt\"",
+            "{ ¦ } from \"kotlin:./Clock.kt\"",
             "",
             "Base Clock Mode main open",
         ),
         (
             "kotlin",
-            "{ Clock } from \"kotlin:./clock.kt\"",
+            "{ Clock } from \"kotlin:./Clock.kt\"",
             "Clock.¦",
             "Zone system",
         ),
         (
             "kotlin",
-            "{ open } from \"kotlin:./clock.kt\"",
+            "{ open } from \"kotlin:./Clock.kt\"",
             "open().¦",
             "base zone",
         ),
         (
             "kotlin",
-            "{ main } from \"kotlin:./clock.kt\"",
+            "{ main } from \"kotlin:./Clock.kt\"",
             "main.base().¦",
             "id",
         ),
         (
             "kotlin",
-            "{ Mode } from \"kotlin:./clock.kt\"",
+            "{ Mode } from \"kotlin:./Clock.kt\"",
             "Mode.¦",
             "FAST SLOW entries",
         ),
         (
             "kotlin",
-            "{ Mode } from \"kotlin:./clock.kt\"",
+            "{ Mode } from \"kotlin:./Clock.kt\"",
             "Mode.FAST.¦",
             "next",
         ),
@@ -686,13 +686,48 @@ fn a_native_file_gives_its_names_and_the_members_of_its_types() {
             assert!(!has(name), "{name} in {text}");
         }
     }
-    // The definition of a name, and of the file.
-    let text = "#if (kotlin) {\n  import { open } from \"kotlin:./clock.kt\"\n}\n";
+    // The path of an `extern fn` has no extension, and its definition is the function of each file.
+    scene.write(
+        "src/ui/only_one.rs",
+        "fn other() {}\npub fn open_it() -> i32 { 1 }\n",
+    );
+    let text = "extern fn open(): int from \"./\"\nextern fn openIt(): int from \"./onlyOne\" { ts`1` }\nextern fn first(): int from \"\"\n";
     scene.change("src/ui/main.cn", text);
-    for (needle, line) in [("{ op", 10), ("./clo", 0)] {
+    for (needle, wanted) in [
+        ("from \"./", "./clock ./onlyOne"),
+        ("first(): int from \"", "../ ./"),
+    ] {
+        let params = scene.after("src/ui/main.cn", needle);
+        let answer = scene.request("textDocument/completion", params);
+        let items = answer["result"]["items"].as_array().unwrap();
+        let labels: Vec<_> = items
+            .iter()
+            .filter_map(|one| one["label"].as_str())
+            .collect();
+        assert_eq!(labels.join(" "), wanted);
+    }
+    let text = text.replace("\"./\"", "\"./clock\"");
+    scene.change("src/ui/main.cn", &text);
+    for (needle, wanted) in [
+        ("fn op", "clock.ts:1 clock.rs:4 Clock.swift:6 Clock.kt:10"),
+        ("\"./cl", "clock.ts:1 clock.rs:4 Clock.swift:6 Clock.kt:10"),
+        ("fn openIt", "only_one.rs:1"),
+    ] {
+        let params = scene.after("src/ui/main.cn", needle);
+        let answer = scene.request("textDocument/definition", params);
+        let places = answer["result"].as_array().unwrap().iter().map(|one| {
+            let file = one["uri"].as_str().unwrap().rsplit('/').next().unwrap();
+            format!("{file}:{}", one["range"]["start"]["line"])
+        });
+        assert_eq!(places.collect::<Vec<_>>().join(" "), wanted);
+    }
+    // The definition of a name, and of the file.
+    let text = "#if (kotlin) {\n  import { open } from \"kotlin:./Clock.kt\"\n}\n";
+    scene.change("src/ui/main.cn", text);
+    for (needle, line) in [("{ op", 10), ("./Clo", 0)] {
         let params = scene.after("src/ui/main.cn", needle);
         let answer = scene.request("textDocument/definition", params).to_string();
-        assert!(answer.contains("clock.kt"), "{answer}");
+        assert!(answer.contains("Clock.kt"), "{answer}");
         assert!(answer.contains(&format!("\"line\":{line}")), "{answer}");
     }
 }

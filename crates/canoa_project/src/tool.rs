@@ -321,7 +321,7 @@ fn extern_file(snapshot: &Snapshot, file: FileId, name: &str, tool: Tool) -> Opt
             } if *declaration.name == *name && !inline.contains(&target) => Some(path),
             _ => None,
         })?;
-    let spec = format!("{path}.{}", target.extension());
+    let spec = canoa_base::extern_file_name(path, target);
     canoa_ir::relative_specifier(snapshot.path(file), &spec)
 }
 fn host_name(snapshot: &Snapshot, tool: Tool) -> String {

@@ -1012,7 +1012,7 @@ impl Snapshot {
                         .into_iter()
                         .filter(|target| !inline.contains(target))
                         .filter_map(move |target| {
-                            let spec = format!("{file}.{}", target.extension());
+                            let spec = canoa_base::extern_file_name(file, target);
                             native_path(&slot.path, &spec, packages)?
                         })
                 });

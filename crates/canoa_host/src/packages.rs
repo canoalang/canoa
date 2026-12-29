@@ -308,6 +308,16 @@ impl Packages {
         sorted(found)
     }
 
+    /// The paths that `from "./file"` of an `extern fn` in `file` can have after `typed`.
+    pub fn extern_files(&self, file: &Path, typed: &str) -> Vec<NativeName> {
+        let names = files::stems(file, typed).into_iter();
+        sorted(
+            names
+                .map(|name| NativeName::new(name, NativeKind::Module))
+                .collect(),
+        )
+    }
+
     /// The names of a module. For TypeScript those of a file of the project: its compiler gives the others.
     pub fn names(&mut self, root: &Path, target: Target, module: &str) -> Vec<NativeName> {
         sorted(match target {

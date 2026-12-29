@@ -521,7 +521,9 @@ impl Server {
                 .as_str()
                 .unwrap_or_default();
             let wanted = match names.as_ref().map(|place| &place.names) {
-                Some(canoa_ide::ForeignNames::Modules { .. }) => true,
+                Some(
+                    canoa_ide::ForeignNames::Modules { .. } | canoa_ide::ForeignNames::Files { .. },
+                ) => true,
                 Some(canoa_ide::ForeignNames::Members { .. }) => typed != "/",
                 _ => !matches!(typed, ":" | "/"),
             };
@@ -615,6 +617,12 @@ impl Server {
         let Some(result) = built.files.iter().find(|result| result.file == file) else {
             return vec![response(Value::Null)];
         };
+        if method == "textDocument/definition"
+            && let Some(own) = canoa_ide::extern_file(result, offset)
+            && let Some(places) = self.extern_places(&path, &own)
+        {
+            return vec![response(places)];
+        }
         let named = matches!(method, "textDocument/hover" | "textDocument/definition")
             .then(|| canoa_ide::foreign_name(&snapshot, &built, result, offset))
             .flatten();
@@ -685,6 +693,33 @@ impl Server {
             }
         };
         vec![response(result)]
+    }
+    /// The functions that an `extern fn` takes from its files, one for each target that has the file; the start of a file
+    /// that does not declare it.
+    fn extern_places(&mut self, path: &str, own: &canoa_ide::ExternFile) -> Option<Value> {
+        let root = session::file_path(&self.root)?;
+        // `changedAt` is `changed_at` in Rust.
+        let plain = |name: &str| name.replace('_', "").to_lowercase();
+        let mut found = Vec::new();
+        for target in &own.targets {
+            let spec = canoa_base::extern_file_name(&own.path, *target);
+            let module = canoa_host::native_module(path, *target, &spec);
+            let Some(file) = self.packages.module_file(&root, *target, &module) else {
+                continue;
+            };
+            let mut names = self.packages.names(&root, *target, &module).into_iter();
+            let name = names.find(|one| plain(&one.name) == plain(&own.name));
+            let place = name.and_then(|name| name.place);
+            let span = place.map_or((0, 0), |place| place.name);
+            let Some(text) = canoa_host::read_text(&file).ok().flatten() else {
+                continue;
+            };
+            let span = Span::new(span.0, span.1);
+            if text.get(span.start as usize..span.end as usize).is_some() {
+                found.push(json!({"uri":session::file_uri(&file),"range":range(&text, span, self.encoding)}));
+            }
+        }
+        (!found.is_empty()).then(|| json!(found))
     }
     /// The hover or the definition of a name of another language (section 3.18).
     fn native(
@@ -774,7 +809,9 @@ impl Server {
                     _ => ("import { ".into(), format!("{word} }} from {module};")),
                 }
             }
-            N::Global { .. } | N::Types { .. } | N::Members { .. } => return None,
+            N::Files { .. } | N::Global { .. } | N::Types { .. } | N::Members { .. } => {
+                return None;
+            }
         };
         let after = format!("{after}\nexport {{}};");
         Some(foreign::Probe::new(&before, &after, Vec::new()))
@@ -796,6 +833,7 @@ impl Server {
         let packages = &mut self.packages;
         match &place.names {
             N::Modules { typed } => packages.specifiers(&root, &root.join(path), target, typed),
+            N::Files { typed } => packages.extern_files(&root.join(path), typed),
             // The engine gives the values of `ts:global`, and these are its types.
             N::Module { name, listed } if target == Target::Ts && name == "global" => {
                 let mut names = packages.prelude(&root, target);
@@ -1030,7 +1068,7 @@ fn probe(place: &canoa_ide::ForeignPlace) -> Option<foreign::Probe> {
             foreign::Probe::new(&before, ";", Vec::new())
         }
         N::Global { .. } => globals(Vec::new()),
-        N::Modules { .. } | N::Members { .. } => return None,
+        N::Modules { .. } | N::Files { .. } | N::Members { .. } => return None,
     })
 }
 fn native_kind(kind: canoa_host::NativeKind) -> u8 {

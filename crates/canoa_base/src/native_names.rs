@@ -244,6 +244,25 @@ pub fn native_member_name(name: &str, target: crate::Target) -> String {
     }
 }
 
+/// The file that `from "./changeAt"` of an `extern fn` names for a target, with the file name that the language uses:
+/// `change_at.rs`, `ChangeAt.swift` and `ChangeAt.kt`. TypeScript has no one style, so it takes the written name (FFI2).
+pub fn extern_file_name(path: &str, target: crate::Target) -> String {
+    let (folder, name) = path.split_at(path.rfind('/').map_or(0, |at| at + 1));
+    let name = match target {
+        crate::Target::Ts => name.to_string(),
+        crate::Target::Rust => native_snake_name(&name.replace('-', "_")),
+        crate::Target::Swift | crate::Target::Kotlin => name
+            .split(['-', '_'])
+            .flat_map(|word| {
+                let mut letters = word.chars();
+                let first = letters.next().into_iter().flat_map(char::to_uppercase);
+                first.chain(letters)
+            })
+            .collect(),
+    };
+    format!("{folder}{name}.{}", target.extension())
+}
+
 /// The Rust name of a top-level `const` or `let`, in every visibility (CD-rust-3).
 pub fn rust_state_name(name: &str) -> String {
     native_snake_name(name).to_uppercase()
@@ -276,6 +295,49 @@ pub const RUST_PRELUDE_TYPES: [&str; 20] = [
 #[cfg(test)]
 mod native_names_tests {
     use super::*;
+
+    #[test]
+    fn a_file_has_the_style_of_its_language() {
+        use crate::Target;
+        for (path, names) in [
+            (
+                "./file",
+                ["./file.ts", "./file.rs", "./File.swift", "./File.kt"],
+            ),
+            (
+                "../myApp/changeAt",
+                [
+                    "../myApp/changeAt.ts",
+                    "../myApp/change_at.rs",
+                    "../myApp/ChangeAt.swift",
+                    "../myApp/ChangeAt.kt",
+                ],
+            ),
+            (
+                "./change-at",
+                [
+                    "./change-at.ts",
+                    "./change_at.rs",
+                    "./ChangeAt.swift",
+                    "./ChangeAt.kt",
+                ],
+            ),
+            (
+                "./ChangeAt",
+                [
+                    "./ChangeAt.ts",
+                    "./change_at.rs",
+                    "./ChangeAt.swift",
+                    "./ChangeAt.kt",
+                ],
+            ),
+        ] {
+            assert_eq!(
+                Target::ALL.map(|target| super::extern_file_name(path, target)),
+                names
+            );
+        }
+    }
 
     #[test]
     fn public_names_keep_acronyms_and_underscore_boundaries_consistent() {

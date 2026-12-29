@@ -449,12 +449,11 @@ fn offer(ctx: &Ctx, original: &Parse, text: &str, word: Span, at: u32, list: &mu
         let span = tokens.span(token);
         if tokens.kind(token) == K::StringLit {
             let owner = ancestors(original, token).first().copied();
-            if owner.is_some_and(|id| {
-                matches!(
-                    original.tree.node(id).kind,
-                    K::ImportDecl | K::ExportFromDecl
-                )
-            }) {
+            let owner_kind = owner.map(|id| original.tree.node(id).kind);
+            if matches!(
+                owner_kind,
+                Some(K::ImportDecl | K::ExportFromDecl | K::ExternFile)
+            ) {
                 let literal = &text[span.start as usize..span.end as usize];
                 let end = if literal.len() > 1 && literal.ends_with('"') {
                     span.end - 1
@@ -464,6 +463,17 @@ fn offer(ctx: &Ctx, original: &Parse, text: &str, word: Span, at: u32, list: &mu
                 list.edit = Span::new(span.start + 1, end);
                 let typed =
                     &text[list.edit.start as usize..(at as usize).max(list.edit.start as usize)];
+                if owner_kind == Some(K::ExternFile) {
+                    list.foreign = Some(ForeignPlace {
+                        // The files of every target count.
+                        target: canoa_base::Target::Ts,
+                        edit: list.edit,
+                        names: ForeignNames::Files {
+                            typed: typed.into(),
+                        },
+                    });
+                    return;
+                }
                 if let Some((target, typed)) = canoa_check::foreign_specifier(typed) {
                     let prefix = typed.len() as u32;
                     list.foreign = Some(ForeignPlace {

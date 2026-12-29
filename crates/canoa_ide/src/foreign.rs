@@ -78,6 +78,8 @@ pub struct ForeignPlace {
 pub enum ForeignNames {
     /// The specifiers of the modules that start with this text; the edit covers the specifier after the prefix.
     Modules { typed: String },
+    /// The files that `from "./file"` of an `extern fn` can name, for every target: the edit covers the path.
+    Files { typed: String },
     /// The names of a module, without those that the import already lists.
     Module { name: String, listed: Vec<String> },
     /// The types of a module that `import * as` names.
@@ -106,7 +108,7 @@ impl ForeignPlace {
     pub fn with_modules(mut self, name: impl Fn(&str) -> String) -> Self {
         let all = |texts: &mut Vec<String>| texts.iter_mut().for_each(|text| *text = name(text));
         match &mut self.names {
-            ForeignNames::Modules { .. } => {}
+            ForeignNames::Modules { .. } | ForeignNames::Files { .. } => {}
             ForeignNames::Module { name: module, .. } | ForeignNames::Types { module } => {
                 *module = name(module);
             }
@@ -154,6 +156,59 @@ pub struct ForeignName {
     pub word: Span,
     pub name: String,
     pub place: ForeignPlace,
+}
+
+/// An `extern fn` that names its hand-written files.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ExternFile {
+    pub name: String,
+    /// The path as written, with no extension.
+    pub path: String,
+    /// The targets that take the function from a file, and not from a raw text.
+    pub targets: Vec<Language>,
+}
+
+/// The `extern fn` whose name or path is at `at`, when it has a path.
+pub fn extern_file(file: &FileResult, at: u32) -> Option<ExternFile> {
+    let parse = &file.parse;
+    let src = crate::Src::of(file);
+    // The place right after the last letter of the name counts too.
+    [at, at.saturating_sub(1)].into_iter().find_map(|at| {
+        let nodes = ancestors(parse, crate::token_at(parse, at)?);
+        let own = *nodes.iter().find(|id| src.kind(**id) == K::FnDecl)?;
+        let clause = crate::child(parse, own, K::ExternFile)?;
+        let word = canoa_check::name_span(&file.hir, crate::node_span(parse, own));
+        let name = src.text(word);
+        let mut tokens = crate::tokens_of(parse, clause);
+        let literal = tokens.find(|token| parse.tokens.kind(*token) == K::StringLit)?;
+        let literal = parse.tokens.span(literal);
+        if ![word, literal]
+            .iter()
+            .any(|one| one.start <= at && at < one.end)
+        {
+            return None;
+        }
+        let path = src.text(literal).trim_matches('"');
+        let inline = file
+            .hir
+            .summary
+            .decls
+            .iter()
+            .find_map(|one| match &one.kind {
+                canoa_check::DeclKind::ExternFn {
+                    inline,
+                    file: Some(file),
+                    ..
+                } if *one.name == *name && **file == *path => Some(inline),
+                _ => None,
+            })?;
+        let targets = Language::ALL.into_iter();
+        Some(ExternFile {
+            name: name.into(),
+            path: path.into(),
+            targets: targets.filter(|target| !inline.contains(target)).collect(),
+        })
+    })
 }
 
 /// The name of another language at `at`: a specifier, an imported name, or a word of a raw text.

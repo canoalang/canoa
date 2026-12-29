@@ -110,7 +110,7 @@ pub enum NativePath {
 }
 
 /// The files that the `extern fn`s of a module name: each target that uses one has it (interop, section 3.11).
-/// `find` takes the written path with the extension of the target.
+/// `find` takes the path of the file of the target.
 pub fn check_extern_files(
     file: FileId,
     summary: &Summary,
@@ -136,7 +136,7 @@ pub fn check_extern_files(
             if !used || inline.contains(&target) {
                 continue;
             }
-            let (code, message) = match find(&format!("{path}.{}", target.extension())) {
+            let (code, message) = match find(&canoa_base::extern_file_name(path, target)) {
                 NativePath::Found => continue,
                 NativePath::LeavesSource => (
                     "import-leaves-source",

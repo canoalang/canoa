@@ -141,6 +141,7 @@ The packages of your targets give suggestions too, with nothing to configure:
 | --- | --- |
 | `import { x } from "ts:` (also `rust:`, `swift:`, `kotlin:`) | the packages of your project, the standard library, and your own files: `"rust:./file.rs"` |
 | `import { } from "rust:std::collections"` (also `"kotlin:./file.kt"`) | the names of the module or of your file: types, functions, constants |
+| `extern fn f() from "./` | your native files, with no extension; go to definition opens the function in each of them |
 | `value as ` | the types that you imported from `ts:` |
 | native text, such as `` rust`map.` `` | the parameters, the imports and the names of the language; after a `.` or `::`, the members of the type |
 

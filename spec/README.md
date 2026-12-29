@@ -1196,6 +1196,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-97 | 3.18 | The places of a raw text that declare a type are found once for each question, so a type with many words stays fast, and a type that the text declares has no names of a package, however far its declaration is. |
 | CD-editors-98 | 3.18 | In raw Rust, the names that a `use` takes come from its path, also with braces, with `as` and over lines: after `use std::path::{Path, PathBuf};`, `PathBuf` is that of `std::path`. They are nearer than an import of the file, and one of a module that is not known has no names. A `use` is for the whole block that has it, and not for a value from outside that block. |
 | CD-editors-99 | 3.18 | The files that a module imports by a relative path, `rust:./file.rs`, `swift:./file.swift`, `kotlin:./file.kt` and `ts:./file.ts`, have suggestions like a package, with no tool and no package of the target: the files in a specifier, the names in the braces and in raw text, the members, hover and definition. The server reads the file on the disk. |
+| CD-editors-100 | 3.18 | In `extern fn … from "./file"`, the path has suggestions: the files of every target next to the module, with no extension, and the folders. The definition at the name of the function or at the path gives the function in the file of each target that uses it, or the start of a file that does not declare it. |
 
 ### toolchain/npm-and-vite.md
 

@@ -322,8 +322,9 @@ export fn greeting(): string {
 | Kotlin | `fun deviceName(): String`, top level, in the Kotlin package of `canoa.json` |
 
 A function of the package itself stands beside its module, in one file for each target:
-`extern fn changedAt(path: string): int from "./file"` calls the function of that name in
-`file.ts`, `file.rs`, `file.swift` or `file.kt`. Such code also works in `canoa run`, in
+`extern fn changedAt(path: string): int from "./changeAt"` calls the function of that name in
+`changeAt.ts`, `change_at.rs`, `ChangeAt.swift` or `ChangeAt.kt`: each file has the name style of its
+language, and only the targets of your `canoa.json` need one. Such code also works in `canoa run`, in
 `canoa test` and in a package that others use.
 
 - Canoa does not read host files or raw text; the target compilers check them.
