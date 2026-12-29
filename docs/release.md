@@ -39,7 +39,7 @@ Only an owner of `canoalang` can do these:
    ```
 
    The last command must list both; when it does not, somebody pushed in between. A run by hand is red when it gets no
-   machine: start it again. The daily run is not enough, because it can be green without a test.
+   machine: start it again. The daily run is not enough, because it can be of another commit.
 5. Wait until `ci.yml`, these two runs, `packages.yml` and the last `nightly.yml` are green for that commit. Start
    `packages.yml` by hand when the commit did not change `npm/`. A red job stops the release.
 

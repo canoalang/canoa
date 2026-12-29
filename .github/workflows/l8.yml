@@ -108,6 +108,25 @@ jobs:
           path: target/ci-evidence/
           if-no-files-found: error
           retention-days: 14
+  no-machine:
+    needs: [analysis, native]
+    if: always() && github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      # GitHub marks a run red when it finds no machine for a job. When only macOS had none and nothing else went wrong, end it as cancelled.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          ended=$(gh api "$run/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '[.jobs[]
+            | select(.name != "no-machine" and .conclusion != "success" and .conclusion != "skipped")
+            | "\(.conclusion) \(.steps | length) \(.labels[0])"] | unique[]')
+          if [ "$ended" = 'cancelled 0 xcode-27' ]; then
+            echo '::warning title=macOS was not tested::No machine was free.'
+            gh api -X POST "$run/cancel"
+          fi
   measurement:
     if: github.event_name == 'workflow_dispatch'
     strategy:

@@ -17,9 +17,6 @@ permissions:
 jobs:
   macos:
     runs-on: xcode-27
-    continue-on-error: true # the job `result` decides
-    outputs:
-      passed: ${{ steps.end.outputs.passed }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: python3 ci/record.py checkout -- git rev-parse HEAD
@@ -112,26 +109,22 @@ jobs:
           path: target/ci-evidence/
           if-no-files-found: error
           retention-days: 14
-      - id: end
-        run: echo passed=true >> "$GITHUB_OUTPUT"
-  # GitHub cancels a job that gets no machine, and it then has no steps. That is a warning here, but not in a run by hand.
-  # A job that fails with no steps did not start for another reason, for example a label that no longer exists.
-  result:
+  no-machine:
     needs: macos
-    if: always()
+    if: always() && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     permissions:
-      actions: read
+      actions: write
     steps:
-      - if: needs.macos.outputs.passed != 'true'
-        env:
+      # GitHub marks a run red when it finds no machine for a job. When only macOS had none and nothing else went wrong, end it as cancelled.
+      - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ended=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
-            --jq '.jobs[] | select(.name == "macos") | "\(.conclusion) \(.steps | length)"')
-          if [ "$ended" = 'cancelled 0' ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
-            echo '::warning title=macOS was not tested::No machine was free. The next daily run tries again.'
-          else
-            echo '::error title=macOS did not pass::The job `macos` failed, or this run by hand got no machine.'
-            exit 1
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          ended=$(gh api "$run/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '[.jobs[]
+            | select(.name != "no-machine" and .conclusion != "success" and .conclusion != "skipped")
+            | "\(.conclusion) \(.steps | length) \(.labels[0])"] | unique[]')
+          if [ "$ended" = 'cancelled 0 xcode-27' ]; then
+            echo '::warning title=macOS was not tested::No machine was free.'
+            gh api -X POST "$run/cancel"
           fi

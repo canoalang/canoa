@@ -1990,15 +1990,14 @@ on:
 jobs:
   macos:
     runs-on: xcode-27
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - run: ./ci/install.sh macos
       - run: cargo test --workspace
       - run: cargo run --release -p canoa_conformance
-  result:                                    # red when `macos` failed; a warning when it got no machine
+  no-machine:                                # cancels the run when `macos` got no machine and nothing failed
     needs: macos
-    if: always()
+    if: always() && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
 ```
 
