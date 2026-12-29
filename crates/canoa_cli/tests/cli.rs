@@ -319,6 +319,54 @@ fn an_error_of_the_program_is_exit_code_1_and_writes_nothing() {
 }
 
 #[test]
+fn a_build_has_one_unit_of_the_server_functions() {
+    let files = [
+        (
+            "canoa.json",
+            r#"{ "name": "shop", "main": "main.cn", "targets": { "ts": { "platform": "node", "out": "client" } },
+  "backends": { "api": { "target": "ts", "platform": "node", "transport": "shop/bus", "main": "api.cn", "out": "api" } },
+  "defaultBackend": "api" }"#,
+        ),
+        (
+            "src/bus.cn",
+            "export type Place = { backend: string, module: string, name: string, options: Map<string, string> }\nexport fn expose<I, O>(at: Place, run: async (input: I) => O) {}\nexport async fn invoke<I, O>(at: Place, input: I): O {\n  return trap(\"no network\")\n}\n",
+        ),
+        (
+            "src/m.cn",
+            "const secret = \"s3cret\"\nexport server async fn f(a: int): string {\n  return secret\n}\n#if (server) {\n  export fn side(): string {\n    return \"0n-server\"\n  }\n} #else {\n  export fn side(): string {\n    return \"0n-client\"\n  }\n}\n",
+        ),
+        (
+            "src/main.cn",
+            "import { f, side } from \"./m\"\n\nexport async fn main() {\n  print(side())\n  print(await f(1))\n}\n",
+        ),
+        (
+            "src/api.cn",
+            "import { side } from \"./m\"\n\nexport fn main() {\n  print(side())\n}\n",
+        ),
+    ];
+    let dir = project("server-functions", &files);
+    let out = canoa(&dir, &["build", "--backend", "nope"]);
+    assert_eq!(out.status, Some(2), "{}", out.stderr);
+    assert!(out.stderr.contains("`api`"), "{}", out.stderr);
+    assert!(out.stderr.contains("--backend nope"), "{}", out.stderr);
+
+    let out = canoa(&dir, &["build"]);
+    assert_eq!(out.status, Some(0), "{}", out.stderr);
+    let client = text(&dir.join("client/src/m.cn.ts"));
+    assert!(
+        client.contains("0n-client") && !client.contains("0n-server"),
+        "{client}"
+    );
+    assert!(!client.contains("s3cret"), "{client}");
+
+    let out = canoa(&dir, &["build", "--backend", "api"]);
+    assert_eq!(out.status, Some(0), "{}", out.stderr);
+    let api = text(&dir.join("api/src/m.cn.ts"));
+    assert!(api.contains("0n-server") && api.contains("s3cret"), "{api}");
+    assert!(!text(&dir.join("client/src/m.cn.ts")).contains("s3cret"));
+}
+
+#[test]
 fn build_writes_the_files_and_removes_only_its_own() {
     let project_file = |src: &str| {
         format!(

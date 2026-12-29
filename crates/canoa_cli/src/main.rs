@@ -1132,7 +1132,7 @@ fn load(
         && !project
             .project_diagnostics()
             .iter()
-            .any(|(_, d)| d.severity == Severity::Error)
+            .any(|(_, d)| d.severity == Severity::Error && (5000..5100).contains(&d.code.0))
     {
         let names: Vec<_> = (project.project().backends.iter())
             .map(|b| format!("`{}`", b.name))

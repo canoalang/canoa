@@ -25,6 +25,27 @@
       "propertyNames": { "pattern": "^(?!cn[_-]|[Cc]n[A-Z])(?!(std|self|super|crate|Self)$)[A-Za-z_][A-Za-z0-9_-]{0,63}$" },
       "additionalProperties": { "$ref": "#/$defs/path" }
     },
+    "backends": {
+      "description": "The backends of server functions (proposal B-06). Each one is a program of its own, with the keys of its target.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["target", "transport"],
+        "properties": {
+          "target": { "enum": ["ts", "rust", "swift", "kotlin"] },
+          "transport": { "description": "The module that carries the calls, as an import names it.", "type": "string" },
+          "main": { "allOf": [{ "$ref": "#/$defs/path" }, { "pattern": "\\.(cn|canoa)$" }] },
+          "out": { "$ref": "#/$defs/path" },
+          "include": { "type": "array", "items": { "$ref": "#/$defs/path" } },
+          "options": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      }
+    },
+    "defaultBackend": {
+      "description": "The backend of a server function that names none and that no include holds.",
+      "type": "string"
+    },
     "targets": {
       "description": "The targets that this package builds or promises. The first one is the default of canoa run.",
       "type": "object",

@@ -449,7 +449,7 @@ canoa build                  # the programs of `targets`: no body of a server fu
 canoa build --backend api    # the backend `api`: its target, its `main`, its `out`
 ```
 
-`check`, `run` and `watch` take `--backend` too. For a unit, a pass reads the text of each module before the compiler does (`crates/canoa_project/src/place.rs`). It keeps or drops the body of each `server fn`, drops the imports and the private declarations that only dropped bodies use, and writes the calls of `expose`, `invoke` and `local` after the last line of the module. No line of the source moves, so a diagnostic names the line of the source. The parser reads `server` and `server(name)` before a function and in a condition, so the formatter keeps them. The editor, `canoa fmt`, `canoa fix` and `canoa test` choose no unit: there every body stays and every call is direct.
+`check`, `run` and `watch` take `--backend` too. For a unit, a pass reads the text of each module before the compiler does (`crates/canoa_project/src/place.rs`). It keeps or drops the body of each `server fn`, drops the imports and the private declarations that only dropped bodies use, and writes the calls of `expose`, `invoke` and `local` after the last line of the module. No line of the source moves, so a diagnostic names the line of the source. A module with an error of syntax is not changed: the compiler reports the error first. The parser reads `server` and `server(name)` before a function and in a condition, so the formatter keeps them. The editor, `canoa fmt`, `canoa fix` and `canoa test` choose no unit: there every body stays and every call is direct.
 
 **What is there.** The modifier, with and without a name. `backends` and `defaultBackend` in the root `canoa.json`, with `target`, `transport`, `main`, `out`, `include`, `options` and the keys of the target. The choice of the backend by name, by `include` and by `defaultBackend`. The three functions of the transport, with `local` optional. `#if (server)` and `#if (server(name))`, with `#else`. The value `at`, whose `module` is the name of the package, `/`, and the path of the module.
 
@@ -466,10 +466,19 @@ canoa build --backend api    # the backend `api`: its target, its `main`, its `o
 | The form of `expose`, `invoke` and `local` is checked once (section 3.2) | The pass checks that the module has `expose` and `invoke`. The type checker finds the rest, and reports it at a line that the pass wrote, after the last line of the module. |
 | A body is checked for the target of its backend only (section 4) | True in a build. In the editor and in `canoa test` every body is read on every target of `targets`. |
 | `#if (server)` in a test program holds for the backends of its target | In the editor and in `canoa test` it holds on every target, and its `#else` is not read. |
-| `server` in a larger condition, as in `#if (server && debug)` | An error. Put one `#if` inside the other. |
+| `server` in a larger condition, as in `#if (server && debug)` | An error in a build. Put one `#if` inside the other. |
 | A library declares its backends (section 2.3) | A `server(name) fn` of a library works when the root has the backend `name`. The key `backends` of a dependency is read and not compared with the root. |
 | One command builds every unit | Each unit is one command. |
-| The names that the pass writes | They start with `canoa`, as in `canoaInvoke0`. A module with a server function cannot declare such a name. |
+| The names that the pass writes | They start with `canoa`, as in `canoaInvoke0` and `canoaBody_buy`. A module with a server function cannot declare such a name. |
+| A caller gets nothing that only bodies use (section 4) | The pass decides by name. A private declaration stays in the build of the callers when its name is also another name there, such as a local `const secret` or a field `secret`. The build then warns that the declaration is never used. TypeScript drops it; Rust and Kotlin keep it in the output. |
+| A parameter of a server function | A name with a type, with or without a default value. A pattern and a rest parameter are errors. |
+| The result of a server function | A value. A function with no result is an error. |
+| A `server fn` inside `#if (rust) { }` | An error. The function stands at the top of the module. |
+| `#if (server)` in an `#else #if` chain, and `#if (!server)` | Errors in a build. Put one `#if` inside the other, and use `#else`. |
+| A diagnostic shows the line of the source | The line number is right. The text of the line is the one after the pass: a dropped import shows as spaces, and a body in its backend shows the name `canoaBody_…`. An error in the signature of a server function is reported a second time, at a line after the end of the module. |
+| `#if (server)` in a project with no `backends` | Accepted. A build drops the branch. |
+| The callers have a Swift target | The entry module of a backend is a module of every unit, so its `main` and the `main` of the app share one Swift name, which is an error. Put the `main` of the backend inside `#if (rust)` or the condition of its target. |
+| A type error in a body | `canoa check` reads the callers, where the bodies are not. `canoa check --backend <name>` reads them. |
 | The editor reports the errors of this note | Only a build does. |
 | `canoa watch --backend` | Written, and not tested. |
 | `local` in Remo (section 5) | `remo/rpc` has no `local`: a call inside the backend is a plain call, so an `abort` in it ends the handler that called. |

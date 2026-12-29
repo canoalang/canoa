@@ -264,6 +264,10 @@ impl Workspace {
         if file.is_declaration() {
             return file;
         }
+        // The pass has no text to place for this file.
+        if self.raw.remove(path).is_some() {
+            self.raw_changed = true;
+        }
         if let Some(slot) = &self.slots[file.0 as usize]
             && slot.not_utf8
             && slot.text == prefix

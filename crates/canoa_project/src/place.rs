@@ -192,6 +192,23 @@ pub(crate) fn place_all(
         Side::Callers => Unit::Caller,
         Side::Backend(name) => Unit::Backend(name),
     };
+    if let Side::Backend(name) = side
+        && project
+            .backends
+            .iter()
+            .any(|b| &b.name == name && b.main.is_none())
+        && !raw.is_empty()
+    {
+        let message = format!(
+            "The backend `{name}` has no `main` in `canoa.json`. A backend is a program: `main` names the module where it starts."
+        );
+        let error = PlaceError {
+            name: "backend-without-main",
+            span: Span::new(0, 0),
+            message,
+        };
+        errors.push(("canoa.json".into(), error.diagnostic()));
+    }
     let entry = match side {
         Side::Backend(name) => (project.backends.iter())
             .find(|b| &b.name == name)
@@ -292,8 +309,15 @@ pub(crate) fn place_all(
 /// The name of the function that exposes the server functions of a module.
 pub fn expose_name(module: &str) -> String {
     let mut name = String::from("canoaExpose");
+    // Two modules never get one name: `a_b` and `a/b` differ.
     for c in module.chars() {
-        name.push(if c.is_ascii_alphanumeric() { c } else { '_' });
+        match c {
+            c if c.is_ascii_alphanumeric() => name.push(c),
+            '_' => name.push_str("__"),
+            '/' => name.push_str("_s"),
+            '-' => name.push_str("_d"),
+            _ => name.push_str("_x"),
+        }
     }
     name
 }
@@ -361,6 +385,15 @@ pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
     }
     let blanked = String::from_utf8(out).expect("blanking keeps the text UTF-8");
     let tree = parse(&blanked);
+    if tree.has_errors() {
+        // The compiler reports the syntax on the text of the source. A pass on a broken tree could
+        // drop what stands after a body with no end.
+        return Placed {
+            text: text.into(),
+            errors,
+            expose: None,
+        };
+    }
     let mut functions = Vec::new();
     for mark in marks {
         if let Some(function) = server_fn(&blanked, &tree, mark, placement, module, &mut errors) {
@@ -402,8 +435,8 @@ pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
         );
         if is_home {
             let body_name = if backend.local {
-                inserts.push((function.name_span.end, BODY_SUFFIX.into()));
-                format!("{}{BODY_SUFFIX}", function.name)
+                inserts.push((function.name_span.start, BODY_PREFIX.into()));
+                format!("{BODY_PREFIX}{}", function.name)
             } else {
                 function.name.clone()
             };
@@ -478,9 +511,9 @@ pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
     }
 }
 
-/// The body of a server function gets this suffix when the transport has `local`, and a function
+/// The body of a server function gets this prefix when the transport has `local`, and a function
 /// with the name of the source calls `local`.
-const BODY_SUFFIX: &str = "CanoaBody";
+const BODY_PREFIX: &str = "canoaBody_";
 
 fn use_import(imports: &mut Vec<(usize, &'static str)>, backend: usize, function: &'static str) {
     if !imports.contains(&(backend, function)) {
@@ -640,6 +673,18 @@ fn conditions(
         let Some(close) = closing(tokens, &words, next + 1) else {
             continue;
         };
+        if (i > 0 && is(i - 1, K::HashElse))
+            || (is(close + 1, K::HashElse) && is(close + 2, K::HashIf))
+        {
+            let message = "A condition with `server` is no part of an `#else #if` chain. Put one `#if` inside the other.";
+            error(
+                errors,
+                "server-condition-form",
+                tokens.span(words[i + 2]),
+                message,
+            );
+            continue;
+        }
         let head = Span::new(
             tokens.span(words[i]).start,
             tokens.span(words[next + 1]).end,
@@ -739,7 +784,7 @@ fn server_fn(
     let name_span = tree.tokens.span(*words.get(at + 1)?);
     let top = tree.tree.node(parent).kind == K::Root;
     if !top {
-        let message = "A `server fn` stands at the top of a module: not in a function, an `impl` or a `test`.";
+        let message = "A `server fn` stands at the top of a module: not in a function, an `impl`, a `test` or an `#if`.";
         error(errors, "server-function-place", mark.span, message);
         return None;
     }
@@ -778,14 +823,47 @@ fn server_fn(
             continue;
         }
         let span = node_span(tree, param);
-        let source = &text[span.start as usize..span.end as usize];
-        let (Some(colon), false) = (source.find(':'), source.contains('&')) else {
+        let node = tree.tree.node(param);
+        let words: Vec<u32> = (node.token_start..node.token_end)
+            .filter(|&t| !is_trivia(tree.tokens.kind(t)))
+            .collect();
+        let kind = |at: usize| words.get(at).map(|&t| tree.tokens.kind(t));
+        // `name: Type` or `name: Type = value`.
+        let mut depth = 0;
+        let mut end = span.end;
+        for &word in words.iter().skip(2) {
+            match tree.tokens.kind(word) {
+                K::LParen | K::LBrace => depth += 1,
+                K::RParen | K::RBrace => depth -= 1,
+                K::Eq if depth == 0 => {
+                    end = tree.tokens.span(word).start;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let reference = text[span.start as usize..end as usize].contains('&');
+        if reference || kind(0) == Some(K::SelfKw) {
             let message = "A `server fn` has no `&` parameter and no `self`: the input is a record, and a record holds values.";
             error(errors, "server-function-reference", span, message);
             return None;
+        }
+        let (Some(K::Ident), Some(K::Colon)) = (kind(0), kind(1)) else {
+            let message = "A parameter of a `server fn` is a name with a type: `items: Item[]`. A pattern, a rest parameter and `name?` have no field in the input.";
+            error(errors, "server-function-parameter", span, message);
+            return None;
         };
-        let ty = source[colon + 1..].split(" = ").next().unwrap_or("").trim();
-        fields.push((source[..colon].trim().to_string(), ty.to_string()));
+        let ty = text[tree.tokens.span(words[1]).end as usize..end as usize].trim();
+        fields.push((
+            token_text(text, &tree.tokens, words[0]).to_string(),
+            ty.to_string(),
+        ));
+    }
+    let result = text[params_span.end as usize..body_span.start as usize].trim();
+    if matches!(result.trim_start_matches(':').trim(), "" | "void") {
+        let message = "A `server fn` returns a value: the transport sends it to the caller. Return a `bool` when there is nothing else.";
+        error(errors, "server-function-result", name_span, message);
+        return None;
     }
     let home = match &mark.backend {
         Some((written, span)) => {
@@ -995,12 +1073,16 @@ fn entry(
     }
 }
 
-/// The names of the identifiers of a text.
+/// The names in a text that can stand for a declaration of a module.
 fn names(text: &str) -> Vec<&str> {
     let (tokens, _) = lex(text);
-    (0..tokens.len())
-        .filter(|&t| tokens.kind(t) == K::Ident)
-        .map(|t| token_text(text, &tokens, t))
+    let words = significant(&tokens);
+    (0..words.len())
+        // After a `.` stands a field or a method, which is no declaration of a module.
+        .filter(|&i| {
+            tokens.kind(words[i]) == K::Ident && (i == 0 || tokens.kind(words[i - 1]) != K::Dot)
+        })
+        .map(|i| token_text(text, &tokens, words[i]))
         .collect()
 }
 
@@ -1017,7 +1099,50 @@ fn prune(source: &str, mut kept: String, dropped: &[Span], tail: &str) -> String
         let used: Vec<&str> = names(&kept).into_iter().chain(names(tail)).collect();
         let count = |name: &str| used.iter().filter(|&&n| n == name).count();
         let mut cut: Option<(Span, Span)> = None;
-        'items: for id in children(&tree, tree.tree.root()) {
+        // The items of the module, with those in an `#if` there.
+        let mut items = Vec::new();
+        let mut pending = vec![tree.tree.root()];
+        while let Some(id) = pending.pop() {
+            for child in children(&tree, id) {
+                match tree.tree.node(child).kind {
+                    K::IfDirective | K::DirectiveBody => pending.push(child),
+                    _ => items.push(child),
+                }
+            }
+        }
+        let words_of = |id: NodeId| -> Vec<u32> {
+            let node = tree.tree.node(id);
+            (node.token_start..node.token_end)
+                .filter(|&t| !is_trivia(tree.tokens.kind(t)))
+                .collect()
+        };
+        let text_at = |id: NodeId| {
+            let span = node_span(&tree, id);
+            &kept[span.start as usize..span.end as usize]
+        };
+        // The type of an `impl`, and the private types by name.
+        let impl_of = |id: NodeId| -> Option<&str> {
+            let words = words_of(id);
+            let at = words
+                .iter()
+                .position(|&t| tree.tokens.kind(t) == K::ImplKw)?;
+            words
+                .get(at + 1)
+                .map(|&t| token_text(&kept, &tree.tokens, t))
+        };
+        let private_type = |name: &str| {
+            items.iter().copied().find(|&id| {
+                let words = words_of(id);
+                matches!(tree.tree.node(id).kind, K::TypeDecl | K::EnumDecl)
+                    && !words
+                        .iter()
+                        .any(|&t| matches!(tree.tokens.kind(t), K::ExportKw | K::PublicKw))
+                    && words
+                        .iter()
+                        .any(|&t| token_text(&kept, &tree.tokens, t) == name)
+            })
+        };
+        'items: for &id in &items {
             let node = tree.tree.node(id);
             let span = node_span(&tree, id);
             let item = &kept[span.start as usize..span.end as usize];
@@ -1027,17 +1152,14 @@ fn prune(source: &str, mut kept: String, dropped: &[Span], tail: &str) -> String
             let text_of = |t: u32| token_text(&kept, &tree.tokens, t);
             match node.kind {
                 K::FnDecl | K::ConstDecl | K::LetDecl | K::TypeDecl | K::EnumDecl => {
-                    let before = kept[..span.start as usize].trim_end();
-                    let private = !before.ends_with("export")
-                        && !before.ends_with("public")
-                        && !words
-                            .iter()
-                            .any(|&t| matches!(tree.tokens.kind(t), K::ExportKw | K::PublicKw));
+                    let private = !words
+                        .iter()
+                        .any(|&t| matches!(tree.tokens.kind(t), K::ExportKw | K::PublicKw));
                     let name = words.iter().position(|&t| {
                         matches!(
                             tree.tokens.kind(t),
                             K::FnKw | K::ConstKw | K::LetKw | K::EnumKw
-                        ) || (tree.tokens.kind(t) == K::Ident && text_of(t) == "type")
+                        ) || text_of(t) == "type"
                     });
                     let Some(name) = name.and_then(|at| words.get(at + 1)).map(|&t| text_of(t))
                     else {
@@ -1045,6 +1167,26 @@ fn prune(source: &str, mut kept: String, dropped: &[Span], tail: &str) -> String
                     };
                     let inside = names(item).into_iter().filter(|&n| n == name).count();
                     if private && suspects.iter().any(|s| s == name) && count(name) == inside {
+                        cut = Some((span, span));
+                        break 'items;
+                    }
+                }
+                K::ImplDecl => {
+                    // A private type that only dropped bodies use goes with its `impl` blocks.
+                    let Some(name) = impl_of(id) else { continue };
+                    let Some(decl) = private_type(name) else {
+                        continue;
+                    };
+                    let of = |text: &str| names(text).into_iter().filter(|&n| n == name).count();
+                    let own: usize = of(text_at(decl))
+                        + (items.iter())
+                            .filter(|&&other| {
+                                tree.tree.node(other).kind == K::ImplDecl
+                                    && impl_of(other) == Some(name)
+                            })
+                            .map(|&other| of(text_at(other)))
+                            .sum::<usize>();
+                    if suspects.iter().any(|s| s == name) && count(name) == own {
                         cut = Some((span, span));
                         break 'items;
                     }
@@ -1226,14 +1368,14 @@ mod tests {
         assert!(out.text.contains("s3cret"));
         assert!(
             out.text
-                .contains("async fn buyCanoaBody(items: Item[], note: string)")
+                .contains("async fn canoaBody_buy(items: Item[], note: string)")
         );
-        assert!(out.text.contains("return await canoaLocal0({ backend: \"api\", module: \"shop/page\", name: \"buy\", options: Map([[\"url\", \"/\"]]) }, async (input: { items: Item[], note: string }) => await buyCanoaBody(input.items, input.note), { items: items, note: note })"), "{}", out.text);
+        assert!(out.text.contains("return await canoaLocal0({ backend: \"api\", module: \"shop/page\", name: \"buy\", options: Map([[\"url\", \"/\"]]) }, async (input: { items: Item[], note: string }) => await canoaBody_buy(input.items, input.note), { items: items, note: note })"), "{}", out.text);
         assert!(
             out.text
-                .contains("export fn canoaExposeshop_page() {\n  canoaExpose0(")
+                .contains("export fn canoaExposeshop_spage() {\n  canoaExpose0(")
         );
-        assert_eq!(out.expose.as_deref(), Some("canoaExposeshop_page"));
+        assert_eq!(out.expose.as_deref(), Some("canoaExposeshop_spage"));
         // `charge` lives on `billing`.
         assert!(out.text.contains("return await canoaInvoke1("));
         assert!(!out.text.contains("receipt(order)"));
@@ -1245,7 +1387,7 @@ mod tests {
         let out = placed(PAGE, Unit::Backend("billing"), "src/page.cn");
         assert!(out.errors.is_empty(), "{:?}", out.errors);
         assert!(out.text.contains("async fn charge(order: int)"));
-        assert!(!out.text.contains("chargeCanoaBody"));
+        assert!(!out.text.contains("canoaBody_"));
         assert!(out.text.contains("canoaExpose1({ backend: \"billing\", module: \"shop/page\", name: \"charge\", options: Map() }, async (input: { order: int }) => await charge(input.order))"));
     }
 
@@ -1294,9 +1436,12 @@ mod tests {
             name("server async fn f<T>(x: T): T { return x }"),
             ["generic-server-function"]
         );
-        assert_eq!(name("server(queue) async fn f() {}"), ["unknown-backend"]);
         assert_eq!(
-            name("server async fn f(x: &int) {}"),
+            name("server(queue) async fn f(): int { return 1 }"),
+            ["unknown-backend"]
+        );
+        assert_eq!(
+            name("server async fn f(&x: int): int { return 1 }"),
             ["server-function-reference"]
         );
         assert_eq!(
@@ -1304,6 +1449,29 @@ mod tests {
             ["server-function-place"]
         );
         assert_eq!(name("#if (rust && !server) {}"), ["server-condition-form"]);
+        assert_eq!(
+            name("#if (server) {} #else #if (ts) {} #else {}"),
+            ["server-condition-form"]
+        );
+        assert_eq!(
+            name("server async fn f(a: int) {}"),
+            ["server-function-result"]
+        );
+        assert_eq!(
+            name("server async fn f(...a: int[]): int { return 1 }"),
+            ["server-function-parameter"]
+        );
+        assert_eq!(
+            name("server async fn f({ a }: P): int { return 1 }"),
+            ["server-function-parameter"]
+        );
+        assert_eq!(
+            name("server async fn f(a: bool = true && false, b: int=1): int { return 1 }"),
+            [] as [&str; 0]
+        );
+        // A broken body: the file stays whole for the compiler, which reports the syntax.
+        let broken = "export server async fn f(a: int): int {\n  if (a > 1) {\n  return a\n}\nexport fn after() {}\n";
+        assert_eq!(placed(broken, Unit::Caller, "src/a.cn").text, broken);
         assert_eq!(name("#if (rust) {\n  const server = 1\n}"), [] as [&str; 0]);
         let backends = backends();
         let placement = Placement {
@@ -1316,7 +1484,7 @@ mod tests {
             name: "shop/a",
             exposes: None,
         };
-        let out = rewrite("server async fn f() {}", &placement, &module);
+        let out = rewrite("server async fn f(): int { return 1 }", &placement, &module);
         assert_eq!(out.errors[0].name, "server-function-without-backend");
     }
 
@@ -1342,6 +1510,22 @@ mod tests {
         );
         assert!(out.text.contains("fn canoaExposeAll() {\n  canoaExposeshop_page()\n}\nimport { canoaExposeshop_page } from \"./page\"\n"));
         assert!(!parse(&out.text).has_errors(), "{}", out.text);
+    }
+
+    #[test]
+    fn a_caller_gets_nothing_that_only_bodies_use() {
+        let text = "import { db, log as write } from \"./db\"\n// keys that we never export\nconst secret = \"s3cret\"\ntype Vault = { key: string }\nimpl Vault {\n  fn open(self): string {\n    return \"0pen\" + self.key\n  }\n}\n#if (rust) {\n  fn hid(): string {\n    return \"h1dden\"\n  }\n}\nfn shared(): int {\n  return 1\n}\nexport server async fn f(a: int = shared()): string {\n  const vault: Vault = { key: secret }\n  write(db)\n  return vault.open() + hid()\n}\nexport fn page(p: P): int {\n  return p.secret + shared()\n}\n";
+        let out = placed(text, Unit::Caller, "src/a.cn");
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        for gone in ["s3cret", "0pen", "h1dden", "Vault", "./db"] {
+            assert!(!out.text.contains(gone), "{gone} in {}", out.text);
+        }
+        assert!(out.text.contains("fn shared(): int"));
+        assert!(out.text.contains("p.secret + shared()"));
+        assert!(!parse(&out.text).has_errors(), "{}", out.text);
+        // The home keeps all of it.
+        let home = placed(text, Unit::Backend("api"), "src/a.cn").text;
+        assert!(home.contains("s3cret") && home.contains("0pen") && home.contains("h1dden"));
     }
 
     #[test]

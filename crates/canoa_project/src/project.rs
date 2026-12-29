@@ -230,6 +230,27 @@ pub(crate) fn read_project(text: &str, build_files: &[&str]) -> ProjectFile {
             ));
         }
     }
+    // Two units never write to one folder.
+    for (at, backend) in file.backends.iter().enumerate() {
+        let Some(out) = &backend.target.out else {
+            continue;
+        };
+        let targets = file.targets.iter().map(|target| &target.out);
+        let earlier = file.backends[..at].iter().map(|other| &other.target.out);
+        if targets
+            .chain(earlier)
+            .any(|other| other.as_ref() == Some(out))
+        {
+            errors.push(Diagnostic::new(
+                Code(5004),
+                Span::default(),
+                format!(
+                    "The backend `{}` writes to `{out}`, and so does another target or backend. Give each one its own `out`.",
+                    backend.name
+                ),
+            ));
+        }
+    }
     for backend in &mut file.backends {
         if let Some((path, span)) = backend.main.take() {
             match join(&file.source, &path).filter(|path| is_source(path) && inside(path, &file.source)) {
@@ -912,6 +933,17 @@ mod tests {
         assert_eq!(billing.target.platforms, [Platform::Node]);
         assert_eq!(billing.include, ["src/billing/**".into()]);
         assert_eq!(billing.options, [("url".into(), "env:BILLING".into())]);
+    }
+
+    #[test]
+    fn two_units_never_write_to_one_folder() {
+        let file = read_project(
+            r#"{ "targets": { "ts": { "platform": "node", "out": "gen" } },
+  "backends": { "api": { "target": "rust", "transport": "p/bus", "out": "gen" } } }"#,
+            &[],
+        );
+        assert_eq!(file.diagnostics.len(), 1);
+        assert!(file.diagnostics[0].message.contains("its own `out`"));
     }
 
     #[test]
