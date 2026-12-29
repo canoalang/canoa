@@ -112,16 +112,16 @@ fn without_extension(path: &str) -> &str {
         .unwrap_or(path)
 }
 
+/// The text of each file, by workspace path.
+pub(crate) type Texts = Vec<(Box<str>, std::sync::Arc<str>)>;
+
 /// Places every source file of a project for one side. `raw` holds the texts as the files have
 /// them, by workspace path. Gives the text of each file for the compiler, and the errors by path.
 pub(crate) fn place_all(
     project: &crate::Project,
     side: &Side,
     raw: &std::collections::BTreeMap<Box<str>, std::sync::Arc<str>>,
-) -> (
-    Vec<(Box<str>, std::sync::Arc<str>)>,
-    Vec<(Box<str>, canoa_base::Diagnostic)>,
-) {
+) -> (Texts, Vec<(Box<str>, canoa_base::Diagnostic)>) {
     let mut texts = Vec::new();
     let mut errors = Vec::new();
     let owner = |path: &str| {
@@ -241,21 +241,25 @@ pub(crate) fn place_all(
         )
     };
     let mut exposes: Vec<(String, String)> = Vec::new();
-    let mut push =
-        |path: &Box<str>, text: &std::sync::Arc<str>, placed: Placed, texts: &mut Vec<_>| {
-            if placed.errors.is_empty() {
-                let text = if placed.text == **text {
-                    text.clone()
-                } else {
-                    placed.text.into()
-                };
-                texts.push((path.clone(), text));
+    let mut push = |path: &str, text: &std::sync::Arc<str>, placed: Placed, texts: &mut Texts| {
+        if placed.errors.is_empty() {
+            let text = if placed.text == **text {
+                text.clone()
             } else {
-                // The file stays as it is: the lines of the errors are the lines of the source.
-                texts.push((path.clone(), text.clone()));
-                errors.extend(placed.errors.iter().map(|e| (path.clone(), e.diagnostic())));
-            }
-        };
+                placed.text.into()
+            };
+            texts.push((Box::from(path), text));
+        } else {
+            // The file stays as it is: the lines of the errors are the lines of the source.
+            texts.push((Box::from(path), text.clone()));
+            errors.extend(
+                placed
+                    .errors
+                    .iter()
+                    .map(|e| (Box::from(path), e.diagnostic())),
+            );
+        }
+    };
     for (path, text) in raw {
         if entry.as_deref() == Some(&**path) {
             continue;
@@ -1078,7 +1082,7 @@ fn prune(source: &str, mut kept: String, dropped: &[Span], tail: &str) -> String
                     let spans: Vec<Span> = specs.iter().map(|&s| node_span(&tree, s)).collect();
                     let dead: Vec<bool> = spans
                         .iter()
-                        .map(|&s| local(s).is_some_and(|n| unused(n)))
+                        .map(|&s| matches!(local(s), Some(name) if unused(name)))
                         .collect();
                     if dead.iter().all(|&d| d) {
                         cut = Some((span, span));

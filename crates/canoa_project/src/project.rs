@@ -338,9 +338,8 @@ fn read_backend(text: &str, entry: &Entry, errors: &mut Vec<Diagnostic>) -> Opti
                 match serde_json::from_str::<Vec<String>>(source) {
                     Ok(patterns) => {
                         for pattern in patterns {
-                            match checked_path(key, &pattern, false, errors) {
-                                Some(path) => include.push(path.into()),
-                                None => {}
+                            if let Some(path) = checked_path(key, &pattern, false, errors) {
+                                include.push(path.into());
                             }
                         }
                     }

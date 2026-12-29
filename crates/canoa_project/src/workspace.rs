@@ -1285,12 +1285,8 @@ mod tests {
             let snapshot = workspace.snapshot();
             let file = snapshot.file("src/orders.cn").expect("a file");
             assert!(snapshot.text(file).contains("return 2"), "{side:?}");
-            assert_eq!(
-                snapshot
-                    .text(snapshot.file("src/api.cn").expect("a file"))
-                    .contains("canoaExposeAll"),
-                false
-            );
+            let entry = snapshot.text(snapshot.file("src/api.cn").expect("a file"));
+            assert!(!entry.contains("canoaExposeAll"));
         }
     }
 
