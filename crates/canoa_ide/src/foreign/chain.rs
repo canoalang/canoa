@@ -1182,8 +1182,11 @@ impl<'a> Types<'a> {
             return places.clone();
         }
         let places = self.text.match_indices(name).map(|(at, _)| at);
-        // Not in the middle of a word.
-        let places = places.filter(|at| !self.text[..*at].ends_with(part));
+        // Whole words.
+        let places = places.filter(|at| {
+            let (ahead, rest) = (&self.text[..*at], &self.text[at + name.len()..]);
+            !ahead.ends_with(part) && !rest.starts_with(part)
+        });
         let places: Rc<[usize]> = places.filter(|at| self.declares(*at)).collect();
         let mut known = self.places.borrow_mut();
         known.entry(name.into()).or_insert(places).clone()
@@ -1384,7 +1387,7 @@ impl<'a> Scope<'a> {
         debug_assert_eq!(self.text.as_ptr(), types.text.as_ptr());
         let places = types.places(name);
         let own = places.partition_point(|at| at + name.len() <= self.text.len());
-        let mut last = places[..own].iter().rev().take(PLACES);
+        let mut last = places[..own].iter().rev();
         last.any(|at| self.visible(*at, name.len()))
     }
 
@@ -3446,5 +3449,10 @@ mod tests {
         assert!(!own("struct Later", "a::Other"));
         assert!(!own("struct Later", "Hidden") && own("; }", "Hidden"));
         assert!(!own("struct Later", "Later") && !own("struct Bag", "Bag"));
+        for other in ["struct Bag0;\n", "{ struct Bag; }\n"] {
+            let text = "struct Bag;\n".to_owned() + &other.repeat(PLACES + 1);
+            let types = Types::new(Language::Rust, &text);
+            assert!(Scope::new(Language::Rust, &text).declares_type("Bag", &types));
+        }
     }
 }
