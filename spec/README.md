@@ -1190,7 +1190,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-95 | 3.18 | A name in a pattern with a type has its part of the type, in a closure, a function and a `let`, also over lines: `\|(a, b): (u8, f64)\| b`. A part `[String: [Int]]` of a tuple in Swift is a dictionary, and a type with a raw pointer in Rust gives the pattern no names. A type of more than 2,000 characters or of more than 100 different words has none. |
 | CD-editors-96 | 3.18 | In raw Rust, a closure on the line after the block of a statement, or after an attribute, has its own parameters: `if a { }`, and then `\|b\| b`. A field of a pattern that starts with a bar starts no closure: `Foo { a: \| A(v), b: \| B \| C }`. |
 | CD-editors-97 | 3.18 | The places of a raw text that declare a type are found once for each question, so a type with many words stays fast, and a type that the text declares has no names of a package, however far its declaration is. |
-| CD-editors-98 | 3.18 | In raw Rust, the names that a `use` takes come from its path, also with braces, with `as` and over lines: after `use std::path::{Path, PathBuf};`, `PathBuf` is that of `std::path`. They are nearer than an import of the file, and one of a module that is not known has no names. |
+| CD-editors-98 | 3.18 | In raw Rust, the names that a `use` takes come from its path, also with braces, with `as` and over lines: after `use std::path::{Path, PathBuf};`, `PathBuf` is that of `std::path`. They are nearer than an import of the file, and one of a module that is not known has no names. A `use` is for the whole block that has it, and not for a value from outside that block. |
 
 ### toolchain/npm-and-vite.md
 

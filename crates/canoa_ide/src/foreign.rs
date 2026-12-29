@@ -815,13 +815,14 @@ pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)
         Language::Rust => chain::uses(text)?,
         _ => Vec::new(),
     };
-    let near = uses.iter().map(|(a, b, c)| (&**a, &**b, &**c));
+    let near = uses.iter().map(|(_, a, b, c)| (&**a, &**b, &**c));
     let imports: Vec<_> = near.chain(imports.iter().copied()).collect();
     let values = Values {
         ctx,
         target,
         params: params.collect(),
         imports: &imports,
+        blocks: uses.iter().map(|(block, ..)| *block).collect(),
         with: RefCell::default(),
         left: Cell::new(VALUES),
         types: Types::new(text),
@@ -863,7 +864,9 @@ struct Values<'a> {
     ctx: &'a Ctx<'a>,
     target: Language,
     params: Vec<(&'a str, canoa_check::TypeExprId)>,
+    /// First those of the `use` of the text, each with the place in `blocks` from which its block is open.
     imports: &'a [(&'a str, &'a str, &'a str)],
+    blocks: Vec<usize>,
     /// The other values that the steps name.
     with: RefCell<Vec<ForeignValue>>,
     /// The values that this question can still read.
@@ -872,8 +875,13 @@ struct Values<'a> {
 }
 
 impl Values<'_> {
-    /// A value of a type that the text writes, with the steps after it.
-    fn typed(&self, scope: &Scope, ty: &str, steps: Vec<String>) -> Option<Native> {
+    /// The imports for a name at this place: a `use` is for the whole block that has it, and for no text before.
+    fn imports(&self, at: usize) -> &[(&str, &str, &str)] {
+        &self.imports[self.blocks.partition_point(|block| *block > at)..]
+    }
+
+    /// A value of a type that the text writes at this place, with the steps after it.
+    fn typed(&self, scope: &Scope, at: usize, ty: &str, steps: Vec<String>) -> Option<Native> {
         let part = |c: char| c.is_alphanumeric() || c == '_';
         let mut words = ty.split(|c| !part(c)).filter(|word| !word.is_empty());
         // The different words of a type, each a search in the text, take too long, and so does a long type.
@@ -888,7 +896,7 @@ impl Values<'_> {
             return None;
         }
         let steps = self.steps(ty.trim_end().ends_with(['?', '!']), steps);
-        let (ty, arguments) = written(self.imports, self.target, ty)?;
+        let (ty, arguments) = written(self.imports(at), self.target, ty)?;
         Some(Native {
             ty,
             arguments,
@@ -907,12 +915,12 @@ impl Values<'_> {
     }
 
     /// A step with the modules of its type arguments: `<File>(1)` is `<java.io.File>(1)`.
-    fn call(&self, step: &str) -> String {
+    fn call(&self, at: usize, step: &str) -> String {
         let list = step.find('<').zip(step.rfind('>'));
         let Some((open, close)) = list else {
             return step.into();
         };
-        let list = with_modules(self.imports, self.target, &step[open..close]);
+        let list = with_modules(self.imports(at), self.target, &step[open..close]);
         format!("{}{list}{}", &step[..open], &step[close..])
     }
 
@@ -969,7 +977,7 @@ impl Values<'_> {
             }
         }
         let (path, called) = match &chain.start {
-            Start::Type(ty) => return Ok(self.typed(&scope, ty, chain.steps.clone())),
+            Start::Type(ty) => return Ok(self.typed(&scope, text.len(), ty, chain.steps.clone())),
             Start::Path(path, called) => (path, called.as_ref()),
         };
         let first = &*path[0];
@@ -983,14 +991,16 @@ impl Values<'_> {
             if let Some(called) = called
                 && let Some(last) = steps.last_mut()
             {
-                last.push_str(&self.call(called));
+                last.push_str(&self.call(text.len(), called));
             }
-            steps.extend(chain.steps.iter().map(|step| self.call(step)));
+            steps.extend(chain.steps.iter().map(|step| self.call(text.len(), step)));
             steps
         };
         let alone = path.len() == 1 && called.is_some();
         match scope.local(first).filter(|_| !alone) {
-            Some(Local::Type(ty)) => return Ok(self.typed(&scope, ty, after(1))),
+            Some(Local::Type(ty)) => {
+                return Ok(self.typed(&scope, scope.place(ty), ty, after(1)));
+            }
             Some(Local::Value(of, before, step)) => {
                 let Ok(Some(mut of)) = self.of(&of, before, depth + 1) else {
                     return Ok(None);
@@ -1059,10 +1069,12 @@ impl Values<'_> {
             // A function of a module.
             None if called.is_some() => {
                 let whole = path.join(separator);
-                let Some((modules, name)) = native_name(self.imports, self.target, &whole) else {
+                let Some((modules, name)) =
+                    native_name(self.imports(text.len()), self.target, &whole)
+                else {
                     return Ok(None);
                 };
-                let called = self.call(called.map_or("", |called| called));
+                let called = self.call(text.len(), called.map_or("", |called| called));
                 let steps = [vec![name + &called], after(path.len())].concat();
                 return Ok(Some(Native {
                     ty: (modules, String::new()),
@@ -1074,14 +1086,22 @@ impl Values<'_> {
             None => return Err(OfType),
         };
         let steps = if end == path.len() {
-            chain.steps.iter().map(|step| self.call(step)).collect()
+            chain
+                .steps
+                .iter()
+                .map(|step| self.call(text.len(), step))
+                .collect()
         } else {
             after(end)
         };
         if steps.is_empty() && !value {
             return Err(OfType);
         }
-        let ty = native_name(self.imports, self.target, &path[..end].join(separator));
+        let ty = native_name(
+            self.imports(text.len()),
+            self.target,
+            &path[..end].join(separator),
+        );
         Ok(ty.map(|ty| Native {
             ty,
             arguments: Vec::new(),
@@ -1186,6 +1206,14 @@ fn with_modules(imports: &[(&str, &str, &str)], target: Language, text: &str) ->
         let (word, after) = rest.split_at(width);
         rest = after;
         let first = !out.ends_with(['.', ':', '\'']);
+        // `use std::f64;` does not hide the type `f64`.
+        let primitive = target == Language::Rust
+            && (chain::NUMBERS.contains(&word) || matches!(word, "str" | "char" | "bool"))
+            && !rest.starts_with(separator);
+        if primitive {
+            out.push_str(word);
+            continue;
+        }
         match imports.iter().find(|(_, _, local)| *local == word && first) {
             Some((module, name, _)) => out.push_str(&format!("{module}{separator}{name}")),
             None => out.push_str(word),
@@ -1560,6 +1588,18 @@ export fn main() {
     }
     fn after(source: &str, needle: &str) -> u32 {
         (source.find(needle).unwrap() + needle.len()) as u32
+    }
+
+    #[test]
+    fn a_module_does_not_hide_a_primitive_type() {
+        let imports = [
+            ("std", "f64", "f64"),
+            ("std", "str", "str"),
+            ("a", "B", "B"),
+        ];
+        let names = |text| with_modules(&imports, Language::Rust, text);
+        assert_eq!(names("Vec<(f64, &str, B)>"), "Vec<(f64, &str, a::B)>");
+        assert_eq!(names("str::Chars"), "std::str::Chars");
     }
 
     #[test]

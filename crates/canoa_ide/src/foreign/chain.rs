@@ -41,6 +41,12 @@ fn part(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// The types of the numbers of Rust.
+pub(super) const NUMBERS: [&str; 14] = [
+    "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32",
+    "f64",
+];
+
 /// The most characters that one question reads.
 const LONGEST: usize = 20_000;
 /// The most brackets at the start of a value, and the most steps after it.
@@ -142,10 +148,6 @@ fn number(target: Language, text: &str, fraction: bool) -> Option<&'static str> 
     match text.split_once(['e', 'E']) {
         Some((before, after)) if decimal(before) && decimal(after) => Some(broken),
         _ if target == Language::Rust => {
-            const NUMBERS: [&str; 14] = [
-                "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128",
-                "usize", "f32", "f64",
-            ];
             let mut numbers = NUMBERS.into_iter();
             numbers.find(|ty| text.strip_suffix(ty).is_some_and(decimal))
         }
@@ -1161,11 +1163,12 @@ fn blocks(text: &str) -> (Vec<usize>, Vec<(usize, usize)>) {
     (open, closed)
 }
 
-/// A name that a `use` takes: the module, the name there, and the name here.
-type Used = (String, String, String);
+/// A name that a `use` takes: the module, the name there, and the name here, after the shortest start of the text that
+/// has the block of the `use` open.
+type Used = (usize, String, String, String);
 
-/// The names that the `use` of a text takes, the nearest one first: `use a::{b, c as d};` has `(a, b, b)` and
-/// `(a, c, d)`. `None` for a text that ends in a `use`, or that takes too many names.
+/// The names that the `use` of a text takes, the nearest one first: `use a::{b, c as d};` has `(0, a, b, b)`
+/// and `(0, a, c, d)`. `None` for a text that ends in a `use`, or that takes too many names.
 pub(super) fn uses(text: &str) -> Option<Vec<Used>> {
     let mut found = Vec::new();
     let scope = Scope::new(Language::Rust, text);
@@ -1179,7 +1182,11 @@ pub(super) fn uses(text: &str) -> Option<Vec<Used>> {
         if !starts || !text[from..].starts_with(char::is_whitespace) || !scope.visible(at, 3) {
             continue;
         }
-        from += tree(&text[from..], &mut found)?;
+        let block = scope.open.partition_point(|open| *open < at);
+        let block = block
+            .checked_sub(1)
+            .map_or(0, |block| scope.open[block] + 1);
+        from += tree(&text[from..], block, &mut found)?;
         // Each word of a type is a search in these.
         if found.len() > PLACES {
             return None;
@@ -1190,7 +1197,7 @@ pub(super) fn uses(text: &str) -> Option<Vec<Used>> {
 }
 
 /// Adds the names of the tree after a `use`. The end of the tree, when the text goes on after it.
-fn tree(text: &str, found: &mut Vec<Used>) -> Option<usize> {
+fn tree(text: &str, block: usize, found: &mut Vec<Used>) -> Option<usize> {
     // The paths before each open `{`, the path of this name, and the word after its `as`.
     let mut open: Vec<String> = Vec::new();
     let (mut path, mut local) = (String::new(), None);
@@ -1222,11 +1229,13 @@ fn tree(text: &str, found: &mut Vec<Used>) -> Option<usize> {
                 let whole = ahead.to_owned() + &path;
                 let whole = whole.trim_start_matches(':');
                 let whole = whole.strip_suffix("::self").unwrap_or(whole);
+                // `as _` gives no name.
                 if let Some((module, name)) = whole.rsplit_once("::")
                     && !matches!(name, "" | "*")
+                    && local != Some("_")
                 {
                     let local = local.unwrap_or(name);
-                    found.push((module.into(), name.into(), local.into()));
+                    found.push((block, module.into(), name.into(), local.into()));
                 }
                 (path, local) = (String::new(), None);
                 if !(one == "," || one == "}" && open.pop().is_some()) {
@@ -1456,6 +1465,11 @@ impl<'a> Scope<'a> {
         let own = places.partition_point(|at| at + name.len() <= self.text.len());
         let mut last = places[..own].iter().rev();
         last.any(|at| self.visible(*at, name.len()))
+    }
+
+    /// The place of a part of the text.
+    pub fn place(&self, part: &str) -> usize {
+        (part.as_ptr() as usize).saturating_sub(self.text.as_ptr() as usize)
     }
 
     /// The last declaration of a name, when the text declares it.
@@ -3536,7 +3550,10 @@ mod tests {
             ("use a::B;\npub(crate) use c::B;", "c B B, a B B"),
             ("#[d]\npub use a::B;", "a B B"),
             ("fn f() { use a::B; }\n{ use c::D;", "c D D"),
-            ("use a::*;\nuse b;\nuse b as c;\nuse a::{*};", ""),
+            (
+                "use a::B as _;\nuse a::*;\nuse b;\nuse b as c;\nuse a::{*};",
+                "",
+            ),
             (
                 "use r#a::{r#B, C as r#D};\nuse $crate::E;",
                 "crate E E, a C D, a B B",
@@ -3550,9 +3567,13 @@ mod tests {
             ("reuse a::B;\nuse_a::B;\nc.use a::B;", ""),
         ] {
             let found = uses(text).unwrap().into_iter();
-            let found: Vec<_> = found.map(|(a, b, c)| format!("{a} {b} {c}")).collect();
+            let found: Vec<_> = found.map(|(_, a, b, c)| format!("{a} {b} {c}")).collect();
             assert_eq!(found.join(", "), wanted, "{text}");
         }
+        // The start of the block of each one.
+        let found = uses("use a::B;\n{ use a::C; }\n{ { use a::D;\n{ ").unwrap();
+        let found: Vec<_> = found.iter().map(|used| (used.0, &*used.3)).collect();
+        assert_eq!(found, [(27, "D"), (0, "B")]);
         let many = "use a::B;\n".repeat(PLACES + 1);
         for text in ["use a::B", "use a::B;\n{ use c::{D, E::", "use ", &many] {
             assert!(uses(text).is_none(), "{text}");

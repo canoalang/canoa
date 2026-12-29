@@ -671,6 +671,11 @@ def native_packages(binary):
                  {'area'}, {'new'}, '.'),
                 (types + 'extern fn f(): float { rust`use other::{Circle}; let r: Circle = q; r.|` swift`1` }\n',
                  set(), {'area'}, '.'),
+                # That of an inner block is not for a value from outside.
+                (types + 'extern fn f(): float { rust`use other::Circle; let r: Circle = q; { use my_shapes::Circle; r.|` swift`1` }\n',
+                 set(), {'area'}, '.'),
+                (types + 'extern fn f(): float { rust`use my_shapes::Circle; let r: Circle = q; { use other::Circle; r.|` swift`1` }\n',
+                 {'area'}, set(), '.'),
                 # `:` in the code of Canoa opens no list.
                 ('fn f(value:|) {}\n', set(), {'int'}, ':'),
             ], 2):
