@@ -1510,3 +1510,23 @@ Verification · docs
 Progress · On 2026-12-22 the proposal is `spec/proposals/B-05-packages-and-performance-tools.md`, reviewed against each acceptance item. It is a proposal for after 0.1: it changes no rule of 0.1, and the owner decides on it.
 
 Verification · docs
+
+### B-06 · Design server functions
+
+- Repository **canoa**
+- Prerequisites **B-03**
+- Reserve **proposal**
+- Read PRJ1 · PRJ4 · MOD2 · ERR2 · ERR3
+- Work area `proposal-only`
+
+1. Design a function that is written once, runs on a named backend and is called as an ordinary async function from a page, a native application and another backend.
+2. Say how a project declares several backends and how a function finds its backend, by name and by folder.
+3. Deliver a design note for review only. Scheduling this research does not authorize implementing a new feature.
+
+**Acceptance**
+
+- [x] Provide the form, the rules with their diagnostics, the handling of failures, the difference from B-03 and the open questions for the owner.
+
+Progress · On 2026-12-28 the proposal is `spec/proposals/B-06-server-functions.md`. The owner asked for it and liked a first sketch on that day; a review then changed the handling of failures, which the owner decides. It is a proposal for after 0.1: it changes no rule of 0.1, and the owner decides on it.
+
+Verification · docs

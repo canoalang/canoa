@@ -31,7 +31,7 @@ and the scripts `test_watch.py`, `test_packages.py` and `test_typescript_cli.py`
 passed in the CI of `f702225`. The changes after it do not touch the watch code.
 
 **What is not done, and who can do it.** The numbers are the task cards of
-[TASKS.md](docs/implementation/TASKS.md); 59 of 66 are closed.
+[TASKS.md](docs/implementation/TASKS.md); 60 of 67 are closed.
 
 | Open item | Cards | Needs |
 | --- | --- | --- |

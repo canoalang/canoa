@@ -1,6 +1,6 @@
 # Canoa 0.1 implementation plan
 
-Start with [the 66 task cards](TASKS.md) or request one assignment with [dispatch.py](dispatch.py). The [JSON plan](tasks.json) contains the same tasks, their dependency graph, verification commands and shared instructions. The graph describes work to be done. Source-controlled acceptance markers and progress notes preserve local evidence; the coordinator state records integrated tasks separately, and milestone gates remain independent.
+Start with [the 67 task cards](TASKS.md) or request one assignment with [dispatch.py](dispatch.py). The [JSON plan](tasks.json) contains the same tasks, their dependency graph, verification commands and shared instructions. The graph describes work to be done. Source-controlled acceptance markers and progress notes preserve local evidence; the coordinator state records integrated tasks separately, and milestone gates remain independent.
 
 **First useful result** — A new developer can initialize a project and build the generated source unchanged. The first language feature to deliver is a shared record that can be copied and updated safely on TypeScript, Rust, Swift and Kotlin. **Application proof** — Orla CRM builds from Canoa into a Nuclo frontend and Rust backend with no custom generation script.
 
@@ -29,7 +29,7 @@ Once M1-01 is integrated, run the L6, L7 and L8 labs independently. The runner a
 | [CRM](TASKS.md#crm) | 5 | Separate application acceptance track in the sibling canoa-crm repository |
 | [M6](TASKS.md#m6) | 7 | Android, Swift, Kotlin, editor integration, packaging and release evidence |
 | [M7](TASKS.md#m7) | 1 | Optional TypeScript engine support in the editor if L4 succeeds |
-| [Backlog](TASKS.md#backlog) | 5 | Design proposals for future capabilities, outside the 0.1 release criteria |
+| [Backlog](TASKS.md#backlog) | 6 | Design proposals for future capabilities, outside the 0.1 release criteria |
 
 M3 and M4 can progress together after the M2 audit. Changes touching the same compiler layers integrate one at a time. CRM-03 and CRM-04 can proceed independently once the shared contract and their respective compiler capabilities are available. CRM is an additional product test. The formal 0.1 gate remains M6. M7 and the proposal backlog do not block it.
 

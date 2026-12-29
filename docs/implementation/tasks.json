@@ -2577,6 +2577,41 @@
       ],
       "progress": "On 2026-12-22 the proposal is `spec/proposals/B-05-packages-and-performance-tools.md`, reviewed against each acceptance item. It is a proposal for after 0.1: it changes no rule of 0.1, and the owner decides on it.",
       "acceptance_met": true
+    },
+    {
+      "id": "B-06",
+      "phase": "Backlog",
+      "title": "Design server functions",
+      "repo": "canoa",
+      "depends_on": [
+        "B-03"
+      ],
+      "locks": [
+        "proposal"
+      ],
+      "checks": [
+        "docs"
+      ],
+      "read": [
+        "PRJ1",
+        "PRJ4",
+        "MOD2",
+        "ERR2",
+        "ERR3"
+      ],
+      "scope": [
+        "proposal-only"
+      ],
+      "steps": [
+        "Design a function that is written once, runs on a named backend and is called as an ordinary async function from a page, a native application and another backend.",
+        "Say how a project declares several backends and how a function finds its backend, by name and by folder.",
+        "Deliver a design note for review only. Scheduling this research does not authorize implementing a new feature."
+      ],
+      "accept": [
+        "Provide the form, the rules with their diagnostics, the handling of failures, the difference from B-03 and the open questions for the owner."
+      ],
+      "progress": "On 2026-12-28 the proposal is `spec/proposals/B-06-server-functions.md`. The owner asked for it and liked a first sketch on that day; a review then changed the handling of failures, which the owner decides. It is a proposal for after 0.1: it changes no rule of 0.1, and the owner decides on it.",
+      "acceptance_met": true
     }
   ]
 }
