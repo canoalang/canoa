@@ -56,7 +56,8 @@ lists from `crates/canoa_syntax/src/kind.rs` and creates:
 - `dist/editors/grammar-repo`, a local Git snapshot pinned by the built Zed manifest.
 
 The installer adds a symlink at
-`~/.local/share/zed/extensions/installed/canoa`. Keep this checkout and its `dist`
+`~/.local/share/zed/extensions/installed/canoa`, on macOS at
+`~/Library/Application Support/Zed/extensions/installed/canoa`. Keep this checkout and its `dist`
 folder available while using the Zed extension. Restart Zed after first install;
 reload the VS Code window if Canoa does not appear immediately. Neither package
 is published. The Git snapshot is only a build artifact, not a project commit.

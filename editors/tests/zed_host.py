@@ -12,6 +12,7 @@ import shutil
 import signal
 import subprocess
 import re
+import sys
 import tempfile
 import time
 
@@ -49,16 +50,24 @@ def scenario(editor, binary, extension, npm, session=False):
     command = [editor, '--user-data-dir', str(data), str(project), str(project / 'src/main.cn'), str(project / 'src/api.canoa')]
     if shutil.which('xvfb-run'):
         command = ['xvfb-run', '-a', *command]
+    # Zed on macOS ignores the data folder for its log: all sessions append to one file.
+    log = Path.home() / 'Library/Logs/Zed/Zed.log' if sys.platform == 'darwin' else data / 'logs/Zed.log'
+    before = log.stat().st_size if log.exists() else 0
+
+    def new_log():
+        content = log.read_bytes() if log.exists() else b''
+        # A shorter file is a new one: Zed rotated the log.
+        return content[before if len(content) >= before else 0:].decode('utf-8', errors='replace')
+
     process = subprocess.Popen(command, env=dict(os.environ, RUST_LOG='info', CANOA_BINARY=''),
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                start_new_session=True)
     passed = False
     try:
-        log = data / 'logs/Zed.log'
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             time.sleep(.1)
-            text = log.read_text(encoding='utf-8', errors='replace') if log.exists() else ''
+            text = new_log()
             if 'Failed to start language server "canoa"' in text or 'Failed to load extension: canoa' in text:
                 raise RuntimeError(f'Zed rejected the adapter; inspect {log}')
             # Zed only logs a bad query: it drops the language, or ignores the capture that it does not know.
@@ -74,7 +83,7 @@ def scenario(editor, binary, extension, npm, session=False):
                     break
             elif 'starting language server process.' in text:
                 time.sleep(.5)
-                text = log.read_text(encoding='utf-8', errors='replace')
+                text = new_log()
                 if 'Failed to start language server "canoa"' in text:
                     raise RuntimeError(f'Zed could not launch the compiler; inspect {log}')
                 if npm:

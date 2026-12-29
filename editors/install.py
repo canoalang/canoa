@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / 'dist/editors'
@@ -16,7 +17,8 @@ if not vsix.is_file() or not (zed / 'grammars/canoa.wasm').is_file() or not (zed
 code = shutil.which('code')
 if code is None:
     raise SystemExit('VS Code CLI (code) is not on PATH')
-destination = Path.home() / '.local/share/zed/extensions/installed/canoa'
+zed_data = 'Library/Application Support/Zed' if sys.platform == 'darwin' else '.local/share/zed'
+destination = Path.home() / zed_data / 'extensions/installed/canoa'
 if destination.exists() or destination.is_symlink():
     if not destination.is_symlink() or destination.resolve() != zed.resolve():
         raise SystemExit(f'Another Canoa extension already exists at {destination}; refusing to replace it')
