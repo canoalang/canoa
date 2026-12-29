@@ -810,6 +810,13 @@ pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)
     let params = params.iter();
     let params = params.filter_map(|param| Some((hir.names.name(param.name?), param.ty)));
     let text = &*code(target, before);
+    // The `use` of the text is nearer than an import of the file.
+    let uses = match target {
+        Language::Rust => chain::uses(text)?,
+        _ => Vec::new(),
+    };
+    let near = uses.iter().map(|(a, b, c)| (&**a, &**b, &**c));
+    let imports: Vec<_> = near.chain(imports.iter().copied()).collect();
     let values = Values {
         ctx,
         target,
@@ -817,7 +824,7 @@ pub(super) fn raw_place(ctx: &Ctx, at: u32) -> Option<(ForeignPlace, Vec<Named>)
         imports: &imports,
         with: RefCell::default(),
         left: Cell::new(VALUES),
-        types: Types::new(target, text),
+        types: Types::new(text),
     };
     let ahead = text.strip_suffix("::").or_else(|| text.strip_suffix('.'));
     let ahead = ahead.filter(|_| !text.ends_with(".."));

@@ -1161,17 +1161,93 @@ fn blocks(text: &str) -> (Vec<usize>, Vec<(usize, usize)>) {
     (open, closed)
 }
 
+/// A name that a `use` takes: the module, the name there, and the name here.
+type Used = (String, String, String);
+
+/// The names that the `use` of a text takes, the nearest one first: `use a::{b, c as d};` has `(a, b, b)` and
+/// `(a, c, d)`. `None` for a text that ends in a `use`, or that takes too many names.
+pub(super) fn uses(text: &str) -> Option<Vec<Used>> {
+    let mut found = Vec::new();
+    let scope = Scope::new(Language::Rust, text);
+    let mut from = 0;
+    while let Some(at) = text[from..].find("use").map(|at| from + at) {
+        from = at + 3;
+        let ahead = text[..at].trim_end();
+        let starts = ahead.is_empty()
+            || ahead.ends_with([';', '{', '}', ']', ')'])
+            || last_word(ahead).0 == "pub";
+        if !starts || !text[from..].starts_with(char::is_whitespace) || !scope.visible(at, 3) {
+            continue;
+        }
+        from += tree(&text[from..], &mut found)?;
+        // Each word of a type is a search in these.
+        if found.len() > PLACES {
+            return None;
+        }
+    }
+    found.reverse();
+    Some(found)
+}
+
+/// Adds the names of the tree after a `use`. The end of the tree, when the text goes on after it.
+fn tree(text: &str, found: &mut Vec<Used>) -> Option<usize> {
+    // The paths before each open `{`, the path of this name, and the word after its `as`.
+    let mut open: Vec<String> = Vec::new();
+    let (mut path, mut local) = (String::new(), None);
+    let mut at = 0;
+    while let Some(c) = text[at..].chars().next() {
+        let one = match part(c) {
+            true => word(&text[at..]),
+            false => &text[at..at + c.len_utf8()],
+        };
+        let starts = path.is_empty() || path.ends_with(':');
+        let ahead = open.last().map_or("", |ahead| ahead);
+        let long = ahead.len() + path.len() + one.len() > PATTERN;
+        match one {
+            _ if c.is_whitespace() || c == '$' => {}
+            // `r#type`
+            "#" if local == Some("r") => local = Some(""),
+            "#" if path == "r" || path.ends_with(":r") => _ = path.pop(),
+            "as" if !starts && local.is_none() => local = Some(""),
+            _ if part(c) && local == Some("") => local = Some(one),
+            ":" if !long => path += one,
+            _ if (part(c) || c == '*') && starts && !long => path += one,
+            "{" if starts && !long && open.len() < MOST => {
+                let ahead = ahead.to_owned() + &path;
+                open.push(ahead);
+                path.clear();
+            }
+            // The end of a name, and of the tree when it is not in braces.
+            _ => {
+                let whole = ahead.to_owned() + &path;
+                let whole = whole.trim_start_matches(':');
+                let whole = whole.strip_suffix("::self").unwrap_or(whole);
+                if let Some((module, name)) = whole.rsplit_once("::")
+                    && !matches!(name, "" | "*")
+                {
+                    let local = local.unwrap_or(name);
+                    found.push((module.into(), name.into(), local.into()));
+                }
+                (path, local) = (String::new(), None);
+                if !(one == "," || one == "}" && open.pop().is_some()) {
+                    return Some(at);
+                }
+            }
+        }
+        at += one.len();
+    }
+    None
+}
+
 /// The places of a text that declare a type, for all the scopes of one question: each one has a start of this text.
 pub(super) struct Types<'a> {
-    target: Language,
     text: &'a str,
     places: RefCell<HashMap<String, Rc<[usize]>>>,
 }
 
 impl<'a> Types<'a> {
-    pub fn new(target: Language, text: &'a str) -> Self {
+    pub fn new(text: &'a str) -> Self {
         Types {
-            target,
             text,
             places: RefCell::default(),
         }
@@ -1194,12 +1270,8 @@ impl<'a> Types<'a> {
 
     /// Whether the word at this place is that of a declaration of a type.
     fn declares(&self, at: usize) -> bool {
-        let (word, before) = last_word(&self.text[..at]);
-        let near = |text: &'a str, most: usize| {
-            &text[text.ceil_char_boundary(text.len().saturating_sub(most))..]
-        };
         matches!(
-            word,
+            last_word(&self.text[..at]).0,
             "struct"
                 | "class"
                 | "enum"
@@ -1211,15 +1283,7 @@ impl<'a> Types<'a> {
                 | "trait"
                 | "protocol"
                 | "actor"
-        ) || word == "as" && self.target == Language::Rust && {
-            // `use a::{b, c as D};` can have many lines.
-            let line = near(before, 4 * PATTERN).rsplit([';', '}']).next();
-            line.is_some_and(|line| short(line.trim_start()).starts_with("use "))
-        } || self.target == Language::Rust && {
-            let line = near(&self.text[..at], PATTERN);
-            let line = line.rsplit(['\n', ';', '}']).next();
-            line.is_some_and(|line| line.trim_start().starts_with("use "))
-        }
+        )
     }
 }
 
@@ -1266,7 +1330,10 @@ impl<'a> Scope<'a> {
         let after = self.closed.partition_point(|(start, _)| *start < at);
         let around = after.checked_sub(1).map(|at| self.closed[at].1);
         // `let Point { x, y } = p;`.
-        let pattern = |end: &usize| self.text[end + 1..].trim_start().starts_with('=');
+        let pattern = |end: &usize| {
+            let rest = short(&self.text[end + 1..]);
+            rest.trim_start().starts_with('=')
+        };
         let start = after.checked_sub(1).map_or(0, |at| self.closed[at].0);
         let hidden =
             around.filter(|end| *end > at && !pattern(end) && self.shape(start, *end).is_none());
@@ -1382,7 +1449,7 @@ impl<'a> Scope<'a> {
         None
     }
 
-    /// Whether the text declares a type with this name, or takes one with `use`.
+    /// Whether the text declares a type with this name.
     pub fn declares_type(&self, name: &str, types: &Types) -> bool {
         debug_assert_eq!(self.text.as_ptr(), types.text.as_ptr());
         let places = types.places(name);
@@ -3439,20 +3506,56 @@ mod tests {
             assert_eq!(local(Language::Rust, &text, "a"), "unknown", "{list}");
             assert_eq!(local(Language::Rust, &(text + "d);\n"), "a"), "c", "{list}");
         }
-        let text = "use a::File;\nstruct Bag { }\n{ struct Hidden; }\nstruct Later;";
-        let types = Types::new(Language::Rust, text);
+        let text = "struct Bag { }\n{ struct Hidden; }\nstruct Later;";
+        let types = Types::new(text);
         let own = |end: &str, name: &str| {
             let text = &text[..text.find(end).unwrap()];
             Scope::new(Language::Rust, text).declares_type(name, &types)
         };
-        assert!(own("struct Later", "Bag") && own("struct Later", "File"));
+        assert!(own("struct Later", "Bag"));
         assert!(!own("struct Later", "a::Other"));
         assert!(!own("struct Later", "Hidden") && own("; }", "Hidden"));
         assert!(!own("struct Later", "Later") && !own("struct Bag", "Bag"));
         for other in ["struct Bag0;\n", "{ struct Bag; }\n"] {
             let text = "struct Bag;\n".to_owned() + &other.repeat(PLACES + 1);
-            let types = Types::new(Language::Rust, &text);
+            let types = Types::new(&text);
             assert!(Scope::new(Language::Rust, &text).declares_type("Bag", &types));
+        }
+    }
+
+    #[test]
+    fn the_uses_of_a_text_name_their_modules() {
+        for (text, wanted) in [
+            ("use a::b::C;", "a::b C C"),
+            ("use a::C as D;", "a C D"),
+            (
+                "use a::{\n  b,\n  c::{self, D as E},\n  F,\n};",
+                "a F F, a::c D E, a c c, a b b",
+            ),
+            ("use {a::B, ::c::D};", "c D D, a B B"),
+            ("use a::B;\npub(crate) use c::B;", "c B B, a B B"),
+            ("#[d]\npub use a::B;", "a B B"),
+            ("fn f() { use a::B; }\n{ use c::D;", "c D D"),
+            ("use a::*;\nuse b;\nuse b as c;\nuse a::{*};", ""),
+            (
+                "use r#a::{r#B, C as r#D};\nuse $crate::E;",
+                "crate E E, a C D, a B B",
+            ),
+            // No whole tree.
+            ("use a::B\nlet b", "a B B"),
+            ("use a::{B;\nuse c::D;", "c D D, a B B"),
+            ("use a::{B\nuse c::D;", "a B B"),
+            ("use a::(B);\nuse c::D;", "c D D"),
+            ("use é::{É};\nuse a::é;", "a é é, é É É"),
+            ("reuse a::B;\nuse_a::B;\nc.use a::B;", ""),
+        ] {
+            let found = uses(text).unwrap().into_iter();
+            let found: Vec<_> = found.map(|(a, b, c)| format!("{a} {b} {c}")).collect();
+            assert_eq!(found.join(", "), wanted, "{text}");
+        }
+        let many = "use a::B;\n".repeat(PLACES + 1);
+        for text in ["use a::B", "use a::B;\n{ use c::{D, E::", "use ", &many] {
+            assert!(uses(text).is_none(), "{text}");
         }
     }
 }

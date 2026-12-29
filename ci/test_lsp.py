@@ -666,6 +666,11 @@ def native_packages(binary):
                 (types + 'extern fn f(): Shape { rust`Circle::|` swift`Clock()` }\n', {'new'}, {'area'}, ':'),
                 (types + 'extern fn f(shape: Shape): int { rust`1` swift`shape.|` }\n', {'now'}, {'init'}, '.'),
                 (types + 'extern fn f(shape: Shape): int { rust`1` swift`|` }\n', {'Clock', 'shape'}, {'Circle'}, None),
+                # The `use` of the text tells the module.
+                (types + 'extern fn f(): float { rust`use my_shapes::{flat, Circle as Round}; let r: Round = q; r.|` swift`1` }\n',
+                 {'area'}, {'new'}, '.'),
+                (types + 'extern fn f(): float { rust`use other::{Circle}; let r: Circle = q; r.|` swift`1` }\n',
+                 set(), {'area'}, '.'),
                 # `:` in the code of Canoa opens no list.
                 ('fn f(value:|) {}\n', set(), {'int'}, ':'),
             ], 2):
