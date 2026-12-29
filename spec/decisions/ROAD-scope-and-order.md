@@ -57,7 +57,6 @@ In this order:
 22. Native access to module state (MOD2): a `public let`, and a `public const` with a pattern, another type or another initializer. The native form runs the entry conversion on a native write, tests the thread (FFI10) and has a name without the reserved prefix.
 23. The entry check of a part whose type is a type parameter (FFI9, rule 5). Each type parameter gets a hidden check function: `cn_p<i>_in` in TypeScript and Kotlin, and a runtime bound in Rust and Swift. The function also passes through the generic functions that receive such a value. It changes the native signature of every generic `public` function and generic `extern fn`, and the recorded API reports the change.
 24. A store that copies a Canoa value given to TypeScript code and wraps each Canoa function value inside it, also an argument that the conversion of a TypeScript function passes on (FFI5a, point 6). The error `foreign-unwrapped-function` then holds only for a function value whose parameter type holds a type parameter.
-25. The file form of `extern fn` (FFI2): `from "./file"` after the signature.
 
 ### [later]
 

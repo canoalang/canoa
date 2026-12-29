@@ -110,10 +110,25 @@ impl Snapshot {
         configuration: Configuration,
     ) -> Option<Box<str>> {
         let hir = self.hir(file)?;
+        // The `ts` scratch host runs on Node.
+        let node = || {
+            let package = self.package_index(file)?;
+            let manifest =
+                crate::project::join(&self.project().packages[package].dir, "canoa.json")?;
+            let config = self
+                .file(&manifest)
+                .map(|id| crate::project::read_project(&self.text(id), &[]))?;
+            let ts = config.targets.iter().find(|c| c.target == Target::Ts);
+            Some(ts.and_then(|config| config.platforms.first()) == Some(&Platform::Node))
+        };
         for declaration in &hir.summary.decls {
             if configuration.eval(&declaration.cfg)
-                && let DeclKind::ExternFn { inline, .. } = &declaration.kind
+                && let DeclKind::ExternFn {
+                    inline, file: from, ..
+                } = &declaration.kind
                 && !inline.contains(&configuration.target)
+                // A file of the package goes into the scratch host with its module.
+                && (from.is_none() || configuration.target == Target::Ts && node() == Some(false))
             {
                 return Some(
                     format!(
@@ -138,21 +153,7 @@ impl Snapshot {
             // A file of the package goes into the scratch host with its module.
             let own = spec.starts_with("./") || spec.starts_with("../");
             let needs = match target {
-                Target::Ts => {
-                    let package = self.package_index(file)?;
-                    let manifest =
-                        crate::project::join(&self.project().packages[package].dir, "canoa.json")?;
-                    let config = self
-                        .file(&manifest)
-                        .map(|id| crate::project::read_project(&self.text(id), &[]))?;
-                    let node = config
-                        .targets
-                        .iter()
-                        .find(|config| config.target == Target::Ts)
-                        .and_then(|config| config.platforms.first())
-                        == Some(&Platform::Node);
-                    !node
-                }
+                Target::Ts => !node()?,
                 _ if own => false,
                 Target::Rust => !matches!(
                     spec.split("::").next().unwrap_or(spec),
@@ -483,6 +484,27 @@ mod tests {
                 .scratch_plan(Some(Target::Rust), Platform::Linux, true)
                 .is_ok()
         );
+        let file = "extern fn named(): int from \"./file\"; export fn main() {}";
+        for (config, needs) in [
+            (CONFIG.to_string(), false),
+            (CONFIG.replace("node", "browser"), true),
+        ] {
+            let mut ws = workspace(&config, file);
+            let natives = ws.snapshot().native_paths();
+            assert_eq!(natives.len(), 4, "{natives:?}");
+            let empty = natives.iter().map(|path| (path.as_str().into(), "".into()));
+            ws.set_natives(empty.collect());
+            for (target, needs) in [(Target::Ts, needs), (Target::Rust, false)] {
+                let result = ws
+                    .snapshot()
+                    .scratch_plan(Some(target), Platform::Linux, true);
+                assert_eq!(
+                    matches!(result, Err(ScratchError::NeedsHost { .. })),
+                    needs,
+                    "{target:?}: {result:?}"
+                );
+            }
+        }
         ws.set_text(
             "src/main.cn",
             "rust`fn foreign() { uuid::Uuid::nil(); }`; export fn main() {}".into(),

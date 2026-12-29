@@ -1,0 +1,2 @@
+fn value(): int from "./value" { return 1 } //~ extern-file-place
+export fn main() { print(value()) }

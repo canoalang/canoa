@@ -18,8 +18,8 @@ cd duration && canoa test   # the tests on the four targets, which must agree
 
 - Each target has its native code in a file of its own language: [file.ts](duration/src/file.ts),
   [file.rs](duration/src/file.rs), [file.swift](duration/src/file.swift) and
-  [file.kt](duration/src/file.kt). `file.cn` imports them by a relative path, and
-  `extern fn changedAt` calls the one of the target.
+  [file.kt](duration/src/file.kt). `extern fn changedAt(...) from "./file"` in `file.cn` calls the
+  function of that name in the file of the target. Rust names it `changed_at`.
 - The native files give only the time. `age` is Canoa, so it is the same everywhere.
 - `#if (!browser)` leaves the module empty in a page, which has no files. A page can still import
   `duration/text`.

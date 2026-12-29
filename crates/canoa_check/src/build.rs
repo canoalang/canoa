@@ -636,6 +636,22 @@ impl<'a> Builder<'a> {
                 Marks::default()
             },
         };
+        let file = (self.child(node, |kind| kind == K::ExternFile))
+            .and_then(|file| self.token(file, K::StringLit))
+            .map(|token| {
+                let path = string_value(self.syn.tok_text(token));
+                (Box::<str>::from(path), self.syn.tok_span(token))
+            })
+            .filter(|_| is_extern);
+        if let Some((path, span)) = &file
+            && !crate::extern_file_path(path)
+        {
+            self.diagnostics.push(diag(
+                "extern-file-path",
+                *span,
+                "The path of an `extern fn` starts with `./` or `../` and has no extension: `from \"./file\"`.",
+            ));
+        }
         let attrs = self.attributes(node);
         // An `extern fn` without a body has the error of its syntax (grammar, section 5.3).
         if let Some(entries) = &native
@@ -648,7 +664,8 @@ impl<'a> Builder<'a> {
                         "attribute-host-form",
                         attr.span,
                         format!(
-                            "An attribute needs a generated declaration; `extern fn {fn_name}` uses the host form on target `{}`.",
+                            "An attribute needs a generated declaration; `extern fn {fn_name}` uses {} on target `{}`.",
+                            if file.is_some() { "a file" } else { "the host form" },
                             attr.target.word()
                         ),
                     ));
@@ -670,6 +687,7 @@ impl<'a> Builder<'a> {
                     } else {
                         entries.iter().map(|entry| entry.target).collect()
                     },
+                    file: file.as_ref().map(|(path, _)| path.clone()),
                 },
                 None => DeclKind::Fn(sig_text),
             },
@@ -681,6 +699,7 @@ impl<'a> Builder<'a> {
             result,
             is_async,
             native,
+            file,
         };
         self.push_item(
             Item {
@@ -5032,6 +5051,7 @@ mod tests {
             let DeclKind::ExternFn {
                 sig,
                 inline: targets,
+                file: None,
             } = &hir.summary.decls[item.decl.unwrap().0 as usize].kind
             else {
                 panic!("extern summary");

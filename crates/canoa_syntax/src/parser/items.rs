@@ -594,6 +594,13 @@ impl Parser<'_> {
             self.error(WHERE_CLAUSE, self.here(), message);
             self.skip_until(TokenSet::new(&[K::LBrace]));
         }
+        if self.at_word("from")
+            && !self.nl_at(self.pos)
+            && self.nth(1) == K::StringLit
+            && !self.nl_at(self.pos + 1)
+        {
+            self.extern_file(extern_);
+        }
         let outer = std::mem::replace(&mut self.result_type, result);
         let body = matches!(self.current(), K::LBrace | K::Arrow);
         match self.current() {
@@ -604,6 +611,20 @@ impl Parser<'_> {
         }
         self.result_type = outer;
         body
+    }
+
+    /// `from "./file"` after the signature of an `extern fn`: its hand-written file (section 5.4, rule 3).
+    fn extern_file(&mut self, extern_: bool) {
+        let Some(m) = self.open() else { return };
+        if !extern_ {
+            let span = Span::new(self.here().start, self.span_at(self.pos + 1).end);
+            let message = "Only an `extern fn` takes its body from a file.";
+            self.error(EXTERN_FILE_PLACE, span, message);
+        }
+        self.remap(K::FromKw);
+        self.bump();
+        self.bump();
+        self.close(m, K::ExternFile);
     }
 
     /// `=> expr` after a signature: the error `fn-expression-body` (section 5.4, rule 5).

@@ -96,6 +96,21 @@ fn host_references_keep_user_errors_and_native_details() {
         "The host function `share` in `src/host.ts` does not match `extern fn share`."
     );
     assert_eq!(result[0].1.notes[1], "TS2322: Type mismatch");
+
+    let source = "extern fn share(): int from \"./file\"\nexport fn main() {}\n";
+    let (snapshot, mut built, file) = fixture(source);
+    generated(&mut built, file, source, Span::new(10, 15), MapKind::Host);
+    let result = map_tool_errors(
+        Tool::Tsc,
+        "main.cn.ts(2,1): error TS2322: Type mismatch",
+        &snapshot,
+        &built,
+        |_| ToolFile::Generated("main.cn.ts".into()),
+    );
+    assert_eq!(
+        result[0].1.message,
+        "The host function `share` in `src/file.ts` does not match `extern fn share`."
+    );
 }
 
 #[test]

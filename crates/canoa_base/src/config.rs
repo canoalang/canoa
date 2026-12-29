@@ -20,6 +20,15 @@ impl Target {
             Target::Kotlin => "kotlin",
         }
     }
+    /// The extension of a source file.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Target::Ts => "ts",
+            Target::Rust => "rs",
+            Target::Swift => "swift",
+            Target::Kotlin => "kt",
+        }
+    }
     pub fn from_word(word: &str) -> Option<Target> {
         Self::ALL.into_iter().find(|target| target.word() == word)
     }

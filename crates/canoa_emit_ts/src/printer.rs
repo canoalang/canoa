@@ -942,13 +942,14 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
     printer.imports(&mut w, first.used.get());
-    let foreign = foreign_imports(&ir.foreign_imports, &ir.source.file, |to| {
+    let project_file = |to: &str| {
         if options.root.is_empty() {
             relative(&output_source(&ir.source.file, options), to)
         } else {
             from_output(&ir.source.file, to, options)
         }
-    });
+    };
+    let foreign = foreign_imports(&ir.foreign_imports, &ir.source.file, project_file);
     for (type_only, text, origin) in foreign {
         w.newline();
         w.mapped(origin, |w| {
@@ -967,18 +968,29 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
             w.text(&text);
         }
     }
-    // The import of the host file comes last (typescript, section 3.6).
-    let hosts: Vec<_> = ir
-        .items
-        .iter()
-        .filter_map(|item| match &item.kind {
-            ItemKind::Fn(func) if func.is_hosted(Target::Ts) && func.calls_native() => {
-                Some((item.printed_origin(Target::Ts), host_name(func)))
-            }
-            _ => None,
-        })
-        .collect();
-    if let Some(&(first, _)) = hosts.first() {
+    // The imports of the host file and of the files that an `extern fn` names come last (typescript, section 3.6).
+    let mut hosts: Vec<(String, Vec<(Origin, String)>)> = Vec::new();
+    for item in &ir.items {
+        let ItemKind::Fn(func) = &item.kind else {
+            continue;
+        };
+        if !func.is_hosted(Target::Ts) || !func.calls_native() {
+            continue;
+        }
+        let specifier = (func.native_file(Target::Ts))
+            .and_then(|spec| canoa_ir::relative_specifier(&ir.source.file, &spec))
+            .map_or_else(
+                || host_specifier(&ir.source.file, options),
+                |path| project_file(&path),
+            );
+        let host = (item.printed_origin(Target::Ts), host_name(func));
+        match hosts.iter_mut().find(|(from, _)| *from == specifier) {
+            Some((_, names)) => names.push(host),
+            None => hosts.push((specifier, vec![host])),
+        }
+    }
+    for (specifier, hosts) in &hosts {
+        let (first, _) = hosts[0];
         w.newline();
         w.text("import { ");
         for (index, (origin, local)) in hosts.iter().enumerate() {
@@ -990,9 +1002,7 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
             });
         }
         w.text(" } from ");
-        w.mapped(first, |w| {
-            w.text(&format!("\"{}\"", host_specifier(&ir.source.file, options)))
-        });
+        w.mapped(first, |w| w.text(&format!("\"{specifier}\"")));
         w.text(";");
     }
     for block in &ir.raw {

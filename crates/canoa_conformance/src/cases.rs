@@ -177,7 +177,7 @@ fn run_case(
     let sources: Vec<_> = (files.iter())
         .filter(|file| is_source(file) || is_native(file))
         .collect();
-    let workspace = workspace_files(project, &dir, &sources)?;
+    let mut workspace = workspace_files(project, &dir, &sources)?;
     let known = |file: &str| {
         is_source(file)
             || host_file(file).is_some()
@@ -204,6 +204,9 @@ fn run_case(
     };
     let entry = entry(area, files)?;
     let mut host = host_files(&dir, files)?;
+    // The hand-written TypeScript file of an `extern fn` (interop, section 3.11) stands at `host/ts/<its path>`.
+    let ts = host.iter().filter(|(target, ..)| *target == Target::Ts);
+    workspace.extend(ts.map(|(_, path, text)| (path.clone(), text.clone())));
     if entry == Entry::Ts {
         host.push((Target::Ts, "main.ts".into(), required(&dir, "main.ts")?));
     }

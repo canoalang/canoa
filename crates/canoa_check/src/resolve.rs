@@ -6,6 +6,7 @@ mod externs;
 mod generic_records;
 pub use display::closed_error_type_name;
 pub(crate) use display::displayable;
+pub use externs::{NativePath, check_extern_files};
 mod visibility;
 pub use generic_records::substitute_ty;
 pub(crate) use generic_records::{
@@ -190,6 +191,8 @@ pub enum DeclPart {
     ParamName(u32),
     ParamType(u32),
     Result,
+    /// The path after `from` of an `extern fn`.
+    File,
     Field(u32),
     FieldType(u32),
     Variant(u32),
@@ -428,6 +431,7 @@ pub(crate) fn decl_span(hir: &FileHir, decl: DeclIndex, part: DeclPart) -> Span 
             .get(i as usize)
             .map_or_else(name, |param| type_span(param.ty)),
         DeclPart::Result => sig.result.map_or_else(name, type_span),
+        DeclPart::File => sig.file.as_ref().map_or_else(name, |(_, span)| *span),
         _ => whole,
     }
 }

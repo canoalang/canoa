@@ -1390,7 +1390,7 @@ A test cannot run in the scratch host when its module needs hand-written host fi
 2. any `ts:` import, when the `ts` platform of the package is not `node` (PRJ1), because the TypeScript scratch host runs on Node. The DOM case, a `ts:global` import in a package whose `ts` platform is `browser`, is one case of it;
 3. a foreign import of a native package that the scratch host does not hold: on Rust a crate other than `std`, `core` and `alloc`; on Swift a module other than `Swift`, `Foundation` and `Dispatch`; on Kotlin a package outside `kotlin.*` and `java.*`.
 
-A foreign import with a relative specifier names a file of the package (`interop.md`, section 5.1, rules 4 and 7), so point 3 does not hold for it.
+A foreign import with a relative specifier names a file of the package (`interop.md`, section 5.1, rules 4 and 7), so point 3 does not hold for it. An `extern fn` with a file (`interop.md`, section 3.11) counts as such an import on each target that uses the file: point 1 does not hold for it, and on TypeScript point 2 does.
 
 When the `ts` platform is `node`, an npm package, a `node:` module and `ts:global` need nothing: the scratch host stands inside the folder of the package, so Node finds the `node_modules` of the package.
 

@@ -2685,7 +2685,14 @@ impl<'a> Body<'a> {
                         .collect();
                     let name = ident(&canoa_base::native_snake_name(self.func.host_name()));
                     let wait = if self.func.is_async { ".await" } else { "" };
-                    w.text(&format!("crate::host::{name}({}){wait}", args.join(", ")));
+                    let options = self.m.options;
+                    let file = (self.func.native_file(Target::Rust))
+                        .and_then(|spec| options.native_file(&self.m.ir.source.file, &spec));
+                    let module = file.map_or("host", |file| &file.module);
+                    w.text(&format!(
+                        "crate::{module}::{name}({}){wait}",
+                        args.join(", ")
+                    ));
                 }
             }
             if !held {

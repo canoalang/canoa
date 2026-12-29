@@ -402,6 +402,7 @@ export fn main() {
 | `extern-rest-parameter` | 3.8 | "An `extern fn` has no rest parameter; write `<p>: <T>[]`." `<p>` is the name of the parameter and `<T>` its element type. | write the array parameter; not safe, because each call that passes separate arguments must then pass an array |
 | `extern-pattern-parameter` | 3.8 | "A parameter of an `extern fn` is a name, not a pattern." For `_`: "A parameter of an `extern fn` is a name, not `_`." | — |
 | `extern-in-impl` | 3.8, rule 8 | "An `extern fn` cannot stand in an `impl`. Declare it at the top level, and call it from a function of the `impl`." The primary span is the declaration. | — |
+| `extern-file-path` | 3.11, rule 1 | "The path of an `extern fn` starts with `./` or `../` and has no extension: `from \"./file\"`." The primary span is the string. | — |
 | `rust-raw-block-condition` | 4.2 | "A Rust raw block cannot stand under a system or `debug` condition; write `#[cfg(...)]` on its items inside the text." | — |
 | `foreign-import-form` | 5.1 | the template of the prefix, below | — |
 | `foreign-let-assignment` | 6.1 | "`<name>` holds a TypeScript value; give the binding a Canoa type, or assign a TypeScript value." | — |
@@ -699,6 +700,7 @@ The errors of the parser (`grammar.md`, section 11.2):
 | CN1139 | `loop-statement` | error | 1 | grammar 9.4 |
 | CN1140 | `nesting-too-deep` | error | 1 | grammar 9.5 |
 | CN1141 | `for-binding` | error | 1 | grammar 5.7 |
+| CN1142 | `extern-file-place` | error | 1 | grammar 5.4 (CD-grammar-54) |
 
 The errors of the HIR of step 1:
 
@@ -1013,6 +1015,7 @@ W1, a write by name is lost in a copy in, copy out; W2, a copy in every round of
 | CN4014 | `boundary-amp-function` | error | 2 | interop 10.1 (CD-interop-48); here 7.7 |
 | CN4015 | `boundary-json-constraint` | error | 1 | interop 10.1 (CD-interop-49); here 7.7 |
 | CN4016 | `extern-in-impl` | error | 1 | interop 3.8 (CD-interop-50); here 7.7 |
+| CN4017 | `extern-file-path` | error | 1 | interop 3.11 (CD-interop-54); here 7.7 |
 
 Raw text:
 
@@ -1135,6 +1138,8 @@ The lists of the defining chapters cite their diagnostics by name or by rule. Th
 | 3.8, rule 8 | `extern-in-impl` | CN4016 |
 | 3.9, 7.3 | `missing-in-configuration` | CN4402 |
 | 3.10 | `missing-in-configuration` | CN4402 |
+| 3.11, rule 1 | `extern-file-path` | CN4017 |
+| 3.11, rule 2 | `module-not-found` | CN2201 |
 | 4.1 | `unterminated-raw-text` (`grammar.md`) | CN1019 |
 | 3.1, 4.1 | `raw-tag-space` (`grammar.md`) | CN1020 |
 | 4.1 | `raw-text-place` (`grammar.md`) | CN1105 |
@@ -1214,7 +1219,7 @@ The rows marked (`grammar.md`) are errors of the lexer or the parser and keep th
 | `prelude-and-std.md` | a receiver whose type argument does not meet the constraint of a constrained `impl`; `join` on an element type outside `Joinable` (CD-prelude-18); `json.encode` or `json.decode` of a type that is not `Json`; `print` of a value that is not `Display` (`prelude-and-std.md`, section 3.1) | CN2501 `constraint-not-met` |
 | `prelude-and-std.md` | `json.decode` with no type argument and no expected type | CN2308 `cannot-infer` |
 | `prelude-and-std.md` | `print(a, b)` | CN2303 `argument-count`, with the message and the fix of the row `ts-console` of SYN14 (`typescript-forms.md`, section 15) |
-| `grammar.md` | every error of the syntax; the forms of the prelude dialect in a user file (`grammar.md`, section 11.3) | CN1001 to CN1141, CN1201, CN1202, CN1501 to CN1548 |
+| `grammar.md` | every error of the syntax; the forms of the prelude dialect in a user file (`grammar.md`, section 11.3) | CN1001 to CN1142, CN1201, CN1202, CN1501 to CN1548 |
 | `grammar.md` | the style warning of `grammar.md`, section 11.5 | CN9001 `raw-text-shape` |
 
 ### 9.4 The areas of the decisions
@@ -1223,7 +1228,7 @@ A reader who starts from a decision finds its diagnostics here.
 
 | Area | Codes |
 | --- | --- |
-| syntax errors and the nesting limit (SYN, TOOL6) | CN1001 to CN1141 (`nesting-too-deep` is CN1140) |
+| syntax errors and the nesting limit (SYN, TOOL6) | CN1001 to CN1142 (`nesting-too-deep` is CN1140) |
 | names and types (TYP, MOD5) | CN2001 to CN2130, CN2133 to CN2135, CN2301 to CN2343 |
 | narrowing (TYP9) | CN2401, CN2402, CN2316, CN2320, CN2121 |
 | `match` (SYN6, TYP10) | CN2403 to CN2409 |

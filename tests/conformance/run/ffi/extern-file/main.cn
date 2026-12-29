@@ -1,0 +1,32 @@
+// The file form of an `extern fn`: each target finds the function in the file beside the module (interop, section 3.11).
+import { describe, twice } from "./lib/half"
+
+extern fn halfOf(value: int): Result<int, Error> from "./lib/native"
+extern async fn loadNote(id: int): string? from "./lib/native"
+extern fn addAll(&into: int[], more: int[]) from "./lib/native"
+
+// `lib/half.cn` declares the same name of the same file.
+extern fn nextId(): int from "./lib/native"
+
+// A raw entry wins on its target; the other targets use the file.
+extern fn twiceHere(value: int): int from "./lib/native" {
+  ts`value * 2`
+  swift`value * 2`
+}
+
+export async fn main() {
+  print(halfOf(8).ok() ?? -1)
+  match (halfOf(7)) {
+    .Ok(value) => print(value),
+    .Err(error) => print(error.message),
+  }
+  print(await loadNote(7))
+  print(await loadNote(0))
+  let all = [1]
+  addAll(&all, [2, 3])
+  print(all)
+  print(nextId())
+  print(describe())
+  print(twiceHere(21))
+  print(twice(4))
+}

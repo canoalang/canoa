@@ -170,6 +170,7 @@ pub enum SyntaxKind {
     ConstDecl,
     LetDecl,
     ExternTypeDecl,
+    ExternFile,
     RawBody,
     RawBlock,
     ImportDecl,
@@ -466,6 +467,6 @@ mod tests {
     #[test]
     fn node_kinds_follow_the_token_kinds() {
         assert_eq!(K::Minus2 as u16 + 1, K::Root as u16);
-        assert_eq!(K::ErrorNode as u16, K::Root as u16 + 88);
+        assert_eq!(K::ErrorNode as u16, K::Root as u16 + 89);
     }
 }

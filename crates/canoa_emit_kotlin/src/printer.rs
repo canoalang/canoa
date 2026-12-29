@@ -1003,13 +1003,16 @@ impl Printer<'_> {
                 && func.calls_native()
             {
                 let name = func.host_name();
+                let file = (func.native_file(Target::Kotlin))
+                    .and_then(|spec| self.options.native_file(&self.ir.source.file, &spec));
+                let from = match file {
+                    Some(file) if file.module.is_empty() => String::new(),
+                    Some(file) => format!("{}.", file.module),
+                    None => format!("{}.", crate::names::base(self.options)),
+                };
                 w.newline();
                 w.mapped(item.printed_origin(Target::Kotlin), |w| {
-                    w.text(&format!(
-                        "import {}.{} as cn_h_{name}",
-                        crate::names::base(self.options),
-                        camel(name)
-                    ))
+                    w.text(&format!("import {from}{} as cn_h_{name}", camel(name)))
                 });
             }
         }

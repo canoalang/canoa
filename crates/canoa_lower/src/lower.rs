@@ -568,7 +568,7 @@ pub(crate) fn lower(
                 i::ItemKind::Fn(func)
             }
             h::ItemKind::Fn { sig, .. } => {
-                let native = sig.native.as_deref().map(native_texts);
+                let native = native_side(sig);
                 let def = def.expect("function definition");
                 let h::DefKind::Fn { type_params, .. } = &sigs.defs[&def].kind else {
                     unreachable!()
@@ -1021,21 +1021,23 @@ pub(crate) fn native_head(targets: &[canoa_base::Target]) -> Box<i::Native> {
     });
     Box::new(i::Native {
         texts,
+        file: None,
         wrapper: false,
         back: None,
     })
 }
-/// The inline text of each target of an `extern fn`.
-fn native_texts(entries: &[h::RawText]) -> Box<i::Native> {
+/// The inline text of each target of an `extern fn`, and the file of the other targets.
+fn native_side(sig: &h::FnSig) -> Option<Box<i::Native>> {
     let mut texts = [const { None }; 4];
-    for entry in entries {
+    for entry in sig.native.as_deref()? {
         texts[entry.target.index()] = Some(raw_text(entry));
     }
-    Box::new(i::Native {
+    Some(Box::new(i::Native {
         texts,
+        file: sig.file.as_ref().map(|(file, _)| file.clone()),
         wrapper: false,
         back: None,
-    })
+    }))
 }
 fn stmt(kind: i::StmtKind, origin: i::Origin) -> i::Stmt {
     i::Stmt {

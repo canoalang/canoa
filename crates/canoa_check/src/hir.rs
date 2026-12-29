@@ -112,6 +112,9 @@ pub struct FnSig {
     pub is_async: bool,
     /// The inline texts of an `extern fn`, whose body is empty; a target with no text uses the host form (FFI2).
     pub native: Option<Box<[RawText]>>,
+    /// `from "./file"`: the file that holds the function of each target with no text, without its extension, and the
+    /// place of the string (FFI2).
+    pub file: Option<(Box<str>, Span)>,
 }
 
 #[derive(Clone, Debug)]

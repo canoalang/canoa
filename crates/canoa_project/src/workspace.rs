@@ -7,7 +7,8 @@ use canoa_base::{
 };
 use canoa_check::{
     DeclKind, Facts, FactsMode, FactsView, FileHir, FileTypes, ImportTarget, LocalFacts,
-    ResolveInput, Signatures, declaration_files, resolve,
+    NativePath, ResolveInput, Signatures, check_extern_files, declaration_files, extern_file_path,
+    resolve,
 };
 use canoa_ir::{EmitOptions, FileIr, LowerOptions, Output};
 use canoa_lower::Branch;
@@ -760,6 +761,16 @@ impl Workspace {
                 .errors
                 .extend(canoa_check::check_test_names(&summaries));
         }
+        for input in &inputs {
+            let find = |spec: &str| match native_path(input.path, spec, &self.project.packages) {
+                Some(Some(path)) if self.natives.contains_key(path.as_str()) => NativePath::Found,
+                Some(Some(path)) => NativePath::Missing(path),
+                _ => NativePath::LeavesSource,
+            };
+            let configs = &self.project.configs;
+            let errors = check_extern_files(input.file, input.summary, configs, find);
+            signatures.errors.extend(errors);
+        }
         signatures.modules = modules
             .iter()
             .map(|(&file, module)| (file, (module.clone(), self.paths[file.0 as usize].clone())))
@@ -874,7 +885,13 @@ fn native_import(from: &str, spec: &str, packages: &[Package]) -> Option<Option<
     if target == Target::Ts {
         return None;
     }
-    let path = canoa_ir::relative_specifier(from, rest)?;
+    native_path(from, rest, packages)
+}
+
+/// The workspace path of the hand-written file that the relative `spec` names in the module at `from`, as in
+/// `native_import`.
+fn native_path(from: &str, spec: &str, packages: &[Package]) -> Option<Option<String>> {
+    let path = canoa_ir::relative_specifier(from, spec)?;
     let source = &owner(packages, from)
         .map_or(&packages[0], |(_, p)| p)
         .source;
@@ -970,14 +987,36 @@ impl Snapshot {
         owner(&self.project.packages, self.path(file)).map(|(index, _)| index)
     }
 
-    /// The native files that the modules import by a relative path, for `Workspace::set_natives`.
+    /// The native files that the modules import by a relative path or name in an `extern fn`, for
+    /// `Workspace::set_natives`. An `extern fn` names a TypeScript file too.
     pub fn native_paths(&self) -> std::collections::BTreeSet<String> {
         (self.unit.files.iter())
             .filter_map(|&file| self.slot(file))
             .flat_map(|slot| {
-                (slot.hir.summary.imports.iter()).filter_map(|import| {
-                    native_import(&slot.path, &import.spec, &self.project.packages)?
-                })
+                let summary = &slot.hir.summary;
+                let packages = &self.project.packages;
+                let imports = summary
+                    .imports
+                    .iter()
+                    .filter_map(|import| native_import(&slot.path, &import.spec, packages)?);
+                let named = summary.decls.iter().flat_map(|declaration| {
+                    let (inline, file) = match &declaration.kind {
+                        DeclKind::ExternFn {
+                            inline,
+                            file: Some(file),
+                            ..
+                        } if extern_file_path(file) => (&inline[..], &**file),
+                        _ => (&Target::ALL[..], ""),
+                    };
+                    Target::ALL
+                        .into_iter()
+                        .filter(|target| !inline.contains(target))
+                        .filter_map(move |target| {
+                            let spec = format!("{file}.{}", target.extension());
+                            native_path(&slot.path, &spec, packages)?
+                        })
+                });
+                imports.chain(named).collect::<Vec<_>>()
             })
             .collect()
     }

@@ -269,7 +269,7 @@ fn types_enums_and_impls() {
 #[test]
 fn bindings_and_extern() {
     check(
-        "const x = 1\nlet [a, b]: [int, int] = [1, 2]\nexport const { c, d: e } = r\nlet n: int\nextern type View { ts`HTMLElement` swift`UIView` }\nextern fn now(): float { ts`Date.now()` }\nts```\nconsole.log(1)\n```",
+        "const x = 1\nlet [a, b]: [int, int] = [1, 2]\nexport const { c, d: e } = r\nlet n: int\nextern type View { ts`HTMLElement` swift`UIView` }\nextern fn now(): float { ts`Date.now()` }\nextern fn at(): int from \"./file\" { ts`1` }\nts```\nconsole.log(1)\n```",
         expect![[r#"
             Root
               ConstDecl
@@ -325,6 +325,13 @@ fn bindings_and_extern() {
                 `:`
                 PathType float
                 RawBody `{` `ts`Date.now()`` `}`
+              FnDecl
+                `extern` `fn` at
+                ParamList `(` `)`
+                `:`
+                PathType int
+                ExternFile `from` `"./file"`
+                RawBody `{` `ts`1`` `}`
               RawBlock `ts```\nconsole.log(1)\n````
         "#]],
     );

@@ -26,6 +26,18 @@ pub fn foreign_specifier(spec: &str) -> Option<(canoa_base::Target, &str)> {
     Some((canoa_base::Target::from_word(tag)?, rest))
 }
 
+/// Whether an `extern fn` can name its file with `path`: relative, and with no extension of a source file (FFI2).
+pub fn extern_file_path(path: &str) -> bool {
+    (path.starts_with("./") || path.starts_with("../"))
+        && !path.ends_with(['/', '.'])
+        && !["ts", "rs", "swift", "kt", "cn", "canoa"]
+            .iter()
+            .any(|extension| {
+                path.strip_suffix(extension)
+                    .is_some_and(|rest| rest.ends_with('.'))
+            })
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum ImportNames {
     /// `import { a, b as c } from "m"`: (name, local name).
@@ -95,6 +107,8 @@ pub enum DeclKind {
     ExternFn {
         sig: FnSigText,
         inline: Vec<Target>,
+        /// The written path of the hand-written file, which the other targets use in place of the host form (FFI2).
+        file: Option<Box<str>>,
     },
     /// The native entry of each target, byte for byte (FFI3).
     ExternType {

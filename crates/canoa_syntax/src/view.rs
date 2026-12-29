@@ -128,6 +128,7 @@ views!(
     ConstDecl,
     LetDecl,
     ExternTypeDecl,
+    ExternFile,
     RawBody,
     RawBlock,
     ImportDecl,

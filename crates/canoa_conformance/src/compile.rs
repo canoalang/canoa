@@ -33,7 +33,7 @@ fn snapshot(files: &[(String, Arc<str>)]) -> Arc<Snapshot> {
     let mut workspace = Workspace::new(1);
     let (natives, sources): (Vec<_>, Vec<_>) = files
         .iter()
-        .partition(|(path, _)| crate::cases::is_native(path));
+        .partition(|(path, _)| crate::cases::is_native(path) || path.ends_with(".ts"));
     for (path, text) in sources {
         workspace.set_text(path, text.clone());
     }

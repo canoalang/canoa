@@ -62,6 +62,7 @@ names! {
     CONDITION_TOKEN = "condition-token",
     MODIFIER_ORDER = "modifier-order",
     EXTERN_BODY = "extern-body",
+    EXTERN_FILE_PLACE = "extern-file-place",
     FN_EXPRESSION_BODY = "fn-expression-body",
     SELF_TYPE = "self-type",
     IMPL_FOR = "impl-for",

@@ -40,7 +40,7 @@ The name of a host-form extern is unique in a build unit. An extern of a depende
 - The function around inline Swift text is `@MainActor` (ASY3).
 - A target with no inline text uses the host form.
 
-**File form [next]**, a path after the signature: `extern fn changedAt(path: string): Result<int, Error> from "./file"`. Each target that has no inline text takes the function from the hand-written file with its own extension: `file.ts`, `file.rs`, `file.swift` or `file.kt`. The function has the name and the native signature that a host function has, and the check line is the one of the host form. The file belongs to the package that declares the extern, so a library can use this form (`../language/interop.md`, section 3.11).
+**File form**, a path after the signature: `extern fn changedAt(path: string): Result<int, Error> from "./file"`. Each target that has no inline text takes the function from the hand-written file with its own extension: `file.ts`, `file.rs`, `file.swift` or `file.kt`. The function has the name and the native signature that a host function has, and the check line is the one of the host form. The file belongs to the package that declares the extern, so a library can use this form (`../language/interop.md`, section 3.11).
 
 **Where it exists.** An extern that must not exist on a target is declared inside `#if`. Each declaration has the set of build configurations in which it exists; a use outside that set, on a configured target, is a normal error of `canoa check`. There is no other "unavailable" rule.
 

@@ -117,7 +117,7 @@ Rules of the inline body:
 3. The body holds only entries. A comment between entries is legal.
 4. A target of the build unit with no entry uses the host form for that declaration (FFI2). So one declaration can be inline on two targets and hosted on the other two.
 
-A third form is [next]: the **file form** names the file that holds the function (section 3.11).
+A third form, the **file form**, names the file that holds the function (section 3.11).
 
 `extern` can carry `export` or `public`, as any function can: `export extern fn ...`, `public extern fn ...` (MOD2). The name of an `extern fn` follows the rules of every other name (MOD5).
 
@@ -458,11 +458,11 @@ Rules:
 8. An `extern type` has no type parameters in 0.1. (CD-interop-10)
 9. **Cycles.** Canoa has no weak reference in 0.1 (TYP12). A reference cycle can pass through native objects: two native objects that hold each other, or a native object that keeps a Canoa function value that captures the object (a lambda that an `extern fn` stores). The no-cycle rule of VAL7 does not cover such a cycle. Rust and Swift never free it, and TypeScript and Kotlin free it: only the memory use differs (G10, point 1). Host code breaks the cycle with native means: an `extern fn` that drops the stored function value, or a weak reference inside host code. A weak reference to a value of an `extern type` is [later] (section 14).
 
-### 3.11 The file form [next]
+### 3.11 The file form
 
 An `extern fn` can name the hand-written file that holds its function (FFI2). After the signature it has `from` and a path with no extension:
 
-```canoa-proposed
+```canoa
 extern fn changedAt(path: string): Result<int, Error> from "./file"
 ```
 
@@ -484,7 +484,7 @@ Rules (CD-interop-54):
 3. **The function** has the native name (MOD5) and the native signature (FFI9) of the declaration, as a host function has. It cannot be renamed. The compiler does not read the file to find it.
 4. **With raw entries.** A body of raw entries can follow the path. On a target with an entry the declaration uses the inline form, and the compiler does not look for the file of that target. On every other target it uses the file form, never the host form.
 
-   ```canoa-proposed
+   ```canoa
    extern fn nowMs(): int from "./clock" { ts`Date.now()` }
    ```
 
@@ -492,8 +492,6 @@ Rules (CD-interop-54):
 6. **Names.** Section 3.2, rule 1 does not hold for the file form: two modules can declare one name, because each declaration names its file. On Swift all files of a build unit are one module, so two native functions with one name and one signature are an error of `swiftc`.
 7. **In a dependency package** the file form works as in the root package, because the file belongs to the package that declares it. Section 3.2, rule 2 is only for the host form.
 8. **The host project.** For the rule "needs the host project" of MOD4, the file form counts as a foreign import with a relative specifier on each target that uses it. So `canoa run` and `canoa test` run a module with a file form on Rust, Swift and Kotlin, and on TypeScript when the platform is `node`.
-
-Until this form is built, a module writes the foreign imports of section 5.1, rule 7 and an `extern fn` with raw entries.
 
 ## 4. Raw target text
 
@@ -1738,8 +1736,8 @@ The codes are in `diagnostics.md`: CN4xxx, "targets and foreign code", and CN520
 | 3.8 | error | `extern-in-impl` | "An `extern fn` cannot stand in an `impl`. Declare it at the top level, and call it from a function of the `impl`." |
 | 3.9, 7.3 | error | `missing-in-configuration` | "`tap` does not exist on target rust, and on target swift when the system is not ios." |
 | 3.10 | error | `missing-in-configuration` | "`View` has no native type for target `kotlin`; add a `kotlin` entry or use it inside `#if`." |
-| 3.11 [next] | error | `extern-file-path` | "The path of an `extern fn` starts with `./` or `../` and has no extension: `from \"./file\"`." |
-| 3.11 [next] | error | `module-not-found` | "`changedAt` has no file for target `kotlin`: `src/file.kt` does not exist." |
+| 3.11 | error | `extern-file-path` | "The path of an `extern fn` starts with `./` or `../` and has no extension: `from \"./file\"`." |
+| 3.11 | error | `module-not-found` | "`changedAt` has no file for target `kotlin`: `src/file.kt` does not exist." |
 | 4.1 | error (syntax) | `unterminated-raw-text` (`grammar.md`) | "This raw text has no closing fence of 2 backticks." |
 | 3.1, 4.1 | error (syntax), safe fix | `raw-tag-space` (`grammar.md`) | "No space stands between the tag and the fence." |
 | 4.1 | error (syntax) | `raw-text-place` (`grammar.md`) | "Raw text stands in an `extern` body or at the top level of a module. Raw expressions and raw statements are [later]." |
@@ -1777,7 +1775,6 @@ The codes are in `diagnostics.md`: CN4xxx, "targets and foreign code", and CN520
 ## 14. Later stages
 
 - **FFI5b [next]:** foreign TypeScript types in signatures without `extern type`; the virtual file layers of the 7.1 API; the content mapper (FFI5). The editor part of FFI5a joins this item if lab L4 fails (section 6.12).
-- **FFI2 [next]:** the file form of `extern fn`: `extern fn changedAt(path: string): Result<int, Error> from "./file"` (section 3.11).
 - **FFI4 [next]:** target variant files: `net.swift.cn` replaces `net.cn` when the target is Swift; a variant exports the same names with the same signatures as the base module, checked for every configured target.
 - **FFI7 [next]:** a `class` declaration that implements a foreign interface or extends a foreign class; a type test of a foreign value (`is`); `match` on a foreign enum. In 0.1 a class is written in a host file or in a top-level raw block.
 - **FFI8 [next]:** a Node loader for `./todos.cn`; a specifier for modules of dependency packages in TypeScript files.
@@ -1851,4 +1848,4 @@ Each sentence marked (CD-interop-n) is a rule that the decisions did not fix and
 | CD-interop-51 | Two imports of one name, or an import and a declaration, in `#if` branches with disjoint sets are legal: functions and bindings with equal signatures, types with one declaration, foreign names always. An item that uses such a name is printed once for each native branch. | 7.2, 7.3 |
 | CD-interop-52 | Native code never changes the content of a `Bytes` that it gave to Canoa or got from Canoa: the type is shared, and no copy stands at the boundary. | 6.5, 9.5 |
 | CD-interop-53 | A relative `rust:`, `swift:` or `kotlin:` specifier names a hand-written file of the package, and the build writes a copy of it into the output. A library can then hold its native code in files of the language itself, and `canoa run` and `canoa test` run it. | 5.1 |
-| CD-interop-54 | [next] An `extern fn` can name its hand-written file with `from` and a path with no extension. Each target adds its extension, the function has the name and the signature of the declaration, and a raw entry replaces the file on its target. The rest is the host form. | 3.11 |
+| CD-interop-54 | An `extern fn` can name its hand-written file with `from` and a path with no extension. Each target adds its extension, the function has the name and the signature of the declaration, and a raw entry replaces the file on its target. The rest is the host form. | 3.11 |

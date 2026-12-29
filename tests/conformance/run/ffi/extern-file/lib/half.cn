@@ -1,0 +1,6 @@
+extern fn nextId(): int from "./native"
+export extern fn twice(value: int): int from "../times"
+
+export fn describe(): string {
+  return `next ${nextId()}`
+}

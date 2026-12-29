@@ -1302,6 +1302,10 @@ fn weekly(user: User, project: Project, day: int, includeDone: bool): string {
             output.contains("ts`1` rust`1` swift`1` kotlin`1`"),
             "{output}"
         );
+        assert_eq!(
+            formatted("extern fn f():int   from  \"./file\"\nextern fn g()from \"./file\"{ts`1`}"),
+            "extern fn f(): int from \"./file\"\nextern fn g() from \"./file\" { ts`1` }\n"
+        );
         assert!(format("fn {", &canoa_syntax::parse("fn {")).is_none());
         assert!(format("fn f(){var x=1}", &canoa_syntax::parse("fn f(){var x=1}")).is_none());
         assert_eq!(formatted(""), "");

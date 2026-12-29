@@ -1,0 +1,22 @@
+// Four targets have no file.
+extern fn all(): int from "./clock" //~ module-not-found module-not-found module-not-found module-not-found
+
+// A target with a raw entry needs no file.
+extern fn some(): int from "./clock" { //~ module-not-found
+  ts`1`
+  rust`1`
+  swift`1`
+}
+
+#if (rust) {
+  extern fn one(): int from "./clock" //~ module-not-found
+}
+
+extern fn bare(): int from "clock" //~ extern-file-path
+extern fn extension(): int from "./clock.ts" //~ extern-file-path
+extern fn prefix(): int from "ts:./clock" //~ extern-file-path
+extern fn outside(): int from "../clock" //~ import-leaves-source
+
+export fn main() {
+  print(all() + some() + bare() + extension() + prefix() + outside())
+}

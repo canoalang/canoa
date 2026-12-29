@@ -118,7 +118,8 @@ pub fn map_tool_errors(
                             ) || ["cannot find", "unresolved reference", "not found"]
                                 .iter()
                                 .any(|s| message.text.to_lowercase().contains(s));
-                            let host = host_name(snapshot, tool);
+                            let host = extern_file(snapshot, source, name, tool)
+                                .unwrap_or_else(|| host_name(snapshot, tool));
                             diagnostic.message = format!(
                                 "The host function `{name}` in `{host}` {} `extern fn {name}`.",
                                 if missing {
@@ -273,6 +274,29 @@ fn raw_owner(snapshot: &Snapshot, file: FileId, source: Span) -> Option<(Span, S
             ))
         })
         .min_by_key(|(span, _)| span.end - span.start)
+}
+/// The file that `from "./file"` of the `extern fn` names for the target of the tool.
+fn extern_file(snapshot: &Snapshot, file: FileId, name: &str, tool: Tool) -> Option<String> {
+    use canoa_base::Target;
+    let target = match tool {
+        Tool::Tsc => Target::Ts,
+        Tool::Cargo => Target::Rust,
+        Tool::Swift => Target::Swift,
+        Tool::Kotlinc | Tool::Gradle => Target::Kotlin,
+    };
+    let declarations = &snapshot.hir(file)?.summary.decls;
+    let path = declarations
+        .iter()
+        .find_map(|declaration| match &declaration.kind {
+            canoa_check::DeclKind::ExternFn {
+                inline,
+                file: Some(path),
+                ..
+            } if *declaration.name == *name && !inline.contains(&target) => Some(path),
+            _ => None,
+        })?;
+    let spec = format!("{path}.{}", target.extension());
+    canoa_ir::relative_specifier(snapshot.path(file), &spec)
 }
 fn host_name(snapshot: &Snapshot, tool: Tool) -> String {
     let project = snapshot.project();

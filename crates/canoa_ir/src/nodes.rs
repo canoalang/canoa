@@ -1422,6 +1422,9 @@ pub struct Func {
 pub struct Native {
     /// The inline text for each target (index `Target as usize`).
     pub texts: [Option<RawText>; 4],
+    /// `from "./file"`: the relative path, without an extension, of the file that a target with no text uses in place
+    /// of the host file.
+    pub file: Option<Box<str>>,
     /// Set by `legalize` when the body wraps the function values around a call of the native function `cn_n_<name>`.
     pub wrapper: bool,
     /// Set by `legalize` when the function returns the values of its `&` parameters (VAL6).
@@ -1493,6 +1496,14 @@ impl Func {
     /// Whether an `extern fn` calls a hand-written host function on the target (FFI2).
     pub fn is_hosted(&self, target: Target) -> bool {
         self.native.is_some() && self.inline_text(target).is_none()
+    }
+
+    /// The relative specifier of the hand-written file that `from "./file"` names for the target. `None` for an inline
+    /// text and for a function of the host file.
+    pub fn native_file(&self, target: Target) -> Option<String> {
+        let file = self.native.as_ref()?.file.as_ref()?;
+        self.is_hosted(target)
+            .then(|| format!("{file}.{}", target.extension()))
     }
 
     /// Whether the function itself holds the native text, or calls the host function.

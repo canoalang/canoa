@@ -471,8 +471,9 @@ false
 The compiler copies the text of a raw block into the output file of that target and changes
 nothing. Only native text sees the names in it.
 
-When the helpers grow, move them into files of their own and import them by a relative path. The
-editor then helps you with the native code. Each target has its form:
+When the helpers grow, move them into files of their own, one for each target, with one name and
+different extensions. The editor then helps you with the native code. After the signature, `from`
+names the file without its extension:
 
 <!-- test: shell -->
 ```sh
@@ -496,27 +497,21 @@ mkdir -p size/src && cd size
 ```ts
 import { statSync } from "node:fs";
 
-export function sizeOf(path: string): number {
+export function fileSize(path: string): number {
   return statSync(path).size;
 }
 ```
 
 <!-- test: write src/size.rs -->
 ```rust
-pub fn size_of(path: &str) -> std::io::Result<i64> {
+pub fn file_size(path: &str) -> std::io::Result<i64> {
     Ok(std::fs::metadata(path)?.len() as i64)
 }
 ```
 
 <!-- test: write src/main.cn -->
 ```canoa
-import { sizeOf } from "ts:./size.ts"
-import { size_of } from "rust:./size.rs"
-
-extern fn fileSize(path: string): Result<int, Error> {
-  ts`sizeOf(path)`
-  rust`size_of(path)`
-}
+extern fn fileSize(path: string): Result<int, Error> from "./size"
 
 export fn main() {
   print((fileSize("src/size.ts").ok() ?? 0) > 0)
@@ -539,10 +534,16 @@ true
 null
 ```
 
-For the other two targets write `import "swift:./size.swift"`, which names no function because all
-Swift files are one module, and `import { sizeOf } from "kotlin:./size.kt"`, which finds the
-`package` line of the file. This works in a package that others use too: the
-[library example](../../examples/library/README.md) has such a file for each target.
+TypeScript takes `fileSize` from `size.ts`, and Rust takes `file_size` from `size.rs`: Rust names are
+in snake case. For the other two targets add `size.swift` and `size.kt`. A target with a raw entry
+after the path, as in ``from "./size" { ts`...` }``, does not need the file. This works in a package
+that others use too: the [library example](../../examples/library/README.md) has a file for each
+target.
+
+When the native names differ, or you need a type of the file, import the file instead:
+`import { sizeOf } from "ts:./size.ts"`, the same with `rust:` and `kotlin:`, and
+`import "swift:./size.swift"`, which names no function because all Swift files are one module. A raw
+entry of the `extern fn` then calls the name.
 
 The raw block above also shows when **not** to write native code: the function is plain arithmetic, and in Canoa it
 is ten lines that you write once. Use raw blocks for what only the platform can do.
@@ -999,14 +1000,14 @@ the Canoa compiler.
 
 Which form should you choose?
 
-| | Text in the `.cn` file | Imported native file | Host file |
+| | Text in the `.cn` file | Native file of the package | Host file |
 | --- | --- | --- | --- |
 | good for | one short expression | longer code | code that the app has already |
 | works in `canoa run` and `canoa test` | yes | yes | no |
 | works in a package that others use | yes | yes | each app must write the functions |
 | editor help for the native code | no | yes | yes |
 
-You can mix them: a declaration with entries for two targets uses the host file on the others.
+You can mix them: a declaration with entries for two targets uses its file, or the host file, on the others.
 
 Tests need no host file when the logic does not call the host itself. Take the value as a
 parameter, `fn status(battery: Battery): string`, and only `main` calls `battery()`.
@@ -1115,6 +1116,7 @@ Canoa checks the types, the numbers and the absent values. The rest is up to you
 | --- | --- |
 | ``extern fn f(x: int): int { ts`...` rust`...` }`` | a function with native text for each target |
 | `extern fn f(x: int): int` | a function of the host project |
+| `extern fn f(x: int): int from "./file"` | a function in `file.ts`, `file.rs`, `file.swift` and `file.kt` of the package |
 | `extern async fn f(): T` | an async native function; call it with `await` or `spawn` |
 | `extern fn f(): Result<T, Error>` | a native exception or `Err` becomes `.Err` |
 | `extern fn f(): T` | a native exception is the trap `foreign exception` |

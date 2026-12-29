@@ -523,26 +523,30 @@ impl Snapshot {
         built
     }
 
-    /// The hand-written files that `irs` import on `target`, with their places in the output (FFI4).
+    /// The hand-written files that `irs` import or name on `target`, with their places in the output (FFI4).
     fn native_files(&self, target: Target, irs: &[Lowered<'_>]) -> Vec<NativeFile> {
+        // A generated TypeScript module imports the file where it is.
+        if target == Target::Ts {
+            return Vec::new();
+        }
         let sources: std::collections::BTreeSet<String> = irs
             .iter()
             .flat_map(|lowered| {
                 let imports = lowered.ir.foreign_imports.iter();
-                imports
-                    .filter(|import| import.target == target && target != Target::Ts)
-                    .filter_map(|import| {
-                        canoa_ir::relative_specifier(&lowered.ir.source.file, &import.spec)
-                    })
+                let imports = imports
+                    .filter(|import| import.target == target)
+                    .map(|import| import.spec.to_string());
+                let items = lowered.ir.items.iter();
+                let named = items.filter_map(|item| match &item.kind {
+                    canoa_ir::ItemKind::Fn(func) => func.native_file(target),
+                    _ => None,
+                });
+                (imports.chain(named))
+                    .filter_map(|spec| canoa_ir::relative_specifier(&lowered.ir.source.file, &spec))
             })
             .filter(|source| self.natives.contains_key(source.as_str()))
             .collect();
-        let extension = match target {
-            Target::Ts => return Vec::new(),
-            Target::Rust => "rs",
-            Target::Swift => "swift",
-            Target::Kotlin => "kt",
-        };
+        let extension = target.extension();
         let mut names = FxHashSet::default();
         sources
             .into_iter()
@@ -1363,6 +1367,27 @@ mod tests {
                 .unwrap();
             assert!(module.text.contains(import), "{}", module.text);
             assert!(!module.text.contains("./one"), "{}", module.text);
+        }
+
+        // The file form of an `extern fn`, in the root package and in a dependency, names the same files.
+        let source = "export extern fn first(): int from \"./one\"\n";
+        workspace.set_text("deps/lib/src/a.cn", Arc::from(source));
+        workspace.set_text("src/b/c.cn", Arc::from(source.replace("first", "second")));
+        let snapshot = workspace.snapshot();
+        for (target, call) in [
+            (Target::Rust, "crate::cn_native_b_one::second()"),
+            (Target::Swift, "cnIntIn(second())"),
+            (Target::Kotlin, "import a.b.second as cn_h_second"),
+        ] {
+            let built = snapshot.build(&request(Goal::Emit {
+                target,
+                platform: None,
+                emit: EmitOptions::default(),
+            }));
+            assert_eq!(built.diagnostics, Vec::new());
+            let copies = (built.outputs.iter()).filter(|file| file.path.starts_with("cn_native"));
+            assert_eq!(copies.count(), 2);
+            assert!(built.outputs.iter().any(|file| file.text.contains(call)));
         }
 
         workspace.set_text(

@@ -7,7 +7,7 @@ pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &m
     let mut hosts: FxHashMap<&str, Vec<DefId>> = FxHashMap::default();
     for input in files.iter().filter(|input| !input.file.is_declaration()) {
         for (index, declaration) in input.summary.decls.iter().enumerate() {
-            let DeclKind::ExternFn { inline, .. } = &declaration.kind else {
+            let DeclKind::ExternFn { inline, file, .. } = &declaration.kind else {
                 continue;
             };
             let def = DefId {
@@ -45,6 +45,10 @@ pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &m
                     DeclPart::Result,
                     diag("boundary-type", Span::default(), message),
                 );
+            }
+            // Two modules can declare one name of the file form: each declaration names its file (interop, section 3.11).
+            if file.is_some() {
+                continue;
             }
             // A host function name is unique in a build unit (types, section 12.4).
             let same = hosts.entry(&declaration.name).or_default();
@@ -95,6 +99,74 @@ pub(super) fn signatures(files: &[ResolveInput<'_>], configs: &Configs, sigs: &m
         }
     }
     sigs.errors.extend(errors);
+}
+
+/// What the project finds at the path of an `extern fn` for one target.
+pub enum NativePath {
+    Found,
+    LeavesSource,
+    /// The path of the file that is not there.
+    Missing(String),
+}
+
+/// The files that the `extern fn`s of a module name: each target that uses one has it (interop, section 3.11).
+/// `find` takes the written path with the extension of the target.
+pub fn check_extern_files(
+    file: FileId,
+    summary: &Summary,
+    configs: &Configs,
+    find: impl Fn(&str) -> NativePath,
+) -> Vec<SigError> {
+    let mut errors = Vec::new();
+    for (index, declaration) in summary.decls.iter().enumerate() {
+        let DeclKind::ExternFn {
+            inline,
+            file: Some(path),
+            ..
+        } = &declaration.kind
+        else {
+            continue;
+        };
+        if !crate::extern_file_path(path) {
+            continue;
+        }
+        for target in Target::ALL {
+            let used = (configs.list.iter())
+                .any(|config| config.target == target && config.eval(&declaration.cfg));
+            if !used || inline.contains(&target) {
+                continue;
+            }
+            let (code, message) = match find(&format!("{path}.{}", target.extension())) {
+                NativePath::Found => continue,
+                NativePath::LeavesSource => (
+                    "import-leaves-source",
+                    format!("`{path}` leaves the source folder of the package."),
+                ),
+                NativePath::Missing(found) => (
+                    "module-not-found",
+                    format!(
+                        "`{}` has no file for target `{}`: `{found}` does not exist.",
+                        declaration.name,
+                        target.word()
+                    ),
+                ),
+            };
+            let def = DefId {
+                file,
+                decl: DeclIndex(index as u32),
+            };
+            errors.push(SigError {
+                diagnostic: diag(code, Span::default(), message),
+                at: SigPlace::Decl(def, DeclPart::File),
+                label_at: Vec::new(),
+                edit_at: Vec::new(),
+            });
+            if code == "import-leaves-source" {
+                break;
+            }
+        }
+    }
+    errors
 }
 
 pub(super) fn is_function(ty: &Ty) -> bool {

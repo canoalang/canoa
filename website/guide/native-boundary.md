@@ -321,6 +321,11 @@ export fn greeting(): string {
 | Swift | `func deviceName() -> String`, top level, in the Swift module of `canoa.json` |
 | Kotlin | `fun deviceName(): String`, top level, in the Kotlin package of `canoa.json` |
 
+A function of the package itself stands beside its module, in one file for each target:
+`extern fn changedAt(path: string): int from "./file"` calls the function of that name in
+`file.ts`, `file.rs`, `file.swift` or `file.kt`. Such code also works in `canoa run`, in
+`canoa test` and in a package that others use.
+
 - Canoa does not read host files or raw text; the target compilers check them.
   `canoa check` runs the project's `tsc` when the project has the `typescript` package,
   and `canoa check --compile` runs the compiler of every target.
