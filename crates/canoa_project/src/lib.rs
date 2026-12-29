@@ -23,6 +23,7 @@ pub use scratch::{ScratchError, ScratchPlan};
 pub use test_protocol::*;
 pub use test_report::*;
 pub use testing::*;
+pub mod place;
 mod packages;
 mod project;
 mod tool;
