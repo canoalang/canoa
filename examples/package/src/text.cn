@@ -1,0 +1,29 @@
+const KEPT = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+/// The slug of a title: "Hello, World!" is "hello-world". Only ASCII letters and digits stay.
+export fn slugify(title: string): string {
+  let slug = ""
+  let gap = false
+  for (const c of title.toLowerCase()) {
+    if (!KEPT.includes(`${c}`)) {
+      gap = true
+      continue
+    }
+    if (gap && slug != "") {
+      slug += "-"
+    }
+    slug += `${c}`
+    gap = false
+  }
+  return slug
+}
+
+test "words are joined with one dash" {
+  assertEqual(slugify("Hello, World!"), "hello-world")
+  assertEqual(slugify("  Canoa 0.1 -- new  "), "canoa-0-1-new")
+}
+
+test "a title without letters or digits is empty" {
+  assertEqual(slugify(""), "")
+  assertEqual(slugify("?!"), "")
+}

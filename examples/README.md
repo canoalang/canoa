@@ -21,6 +21,9 @@ between a web page, a server, a Swift package, a Kotlin project and four host pr
 | [testing](testing/README.md) | private test blocks, retained state, copy isolation and a separate normal entry |
 | [library](library/README.md) | a library for four targets with its tests, and a program that depends on it |
 
+[package](package/README.md) is a library that is ready for npm, with the steps to create, publish and
+install it.
+
 From a project folder, with the built compiler on PATH:
 
 ```sh

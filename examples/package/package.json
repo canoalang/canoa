@@ -1,0 +1,13 @@
+{
+  "name": "@your-scope/slug",
+  "version": "0.1.0",
+  "description": "Turns a title into the slug of a URL, in Canoa",
+  "license": "MIT",
+  "keywords": ["canoa"],
+  "files": ["canoa.json", "src"],
+  "publishConfig": { "access": "public" },
+  "scripts": {
+    "test": "canoa test",
+    "prepublishOnly": "canoa fmt --check && canoa check && canoa test"
+  }
+}

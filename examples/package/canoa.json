@@ -1,0 +1,10 @@
+{
+  "name": "slug",
+  "src": "src",
+  "targets": {
+    "ts": { "platform": "node" },
+    "rust": {},
+    "swift": { "module": "Slug" },
+    "kotlin": { "platform": "jvm", "package": "dev.example.slug" }
+  }
+}
