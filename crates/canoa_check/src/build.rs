@@ -505,8 +505,11 @@ impl<'a> Builder<'a> {
     fn decl_name(&mut self, node: NodeId) -> (Symbol, Box<str>) {
         // `abstract` and `declare` before the word of the declaration are no names (row `ts-modifier`). A variant
         // has no such word: `abstract(n: int)` and `abstract = 1` are names.
+        // The words before `fn` are no names: `server(api) async fn f` (proposal B-06).
+        let fn_kw = self.token(node, K::FnKw).or_else(|| self.token(node, K::FunctionKw));
         let word = (self.syn.elems(node).into_iter())
             .find(|el| match el {
+                El::Token(t) if fn_kw.is_some_and(|fn_kw| *t < fn_kw) => false,
                 El::Token(t) => !matches!(self.syn.tok_text(*t), "abstract" | "declare"),
                 El::Node(_) => false,
             })
@@ -2831,6 +2834,20 @@ impl<'a> Builder<'a> {
         let cond = self.directive_condition(node);
         let outer = self.cfg.clone();
         let branches = self.directive_branches(node);
+        // `#if (server)` holds where no build unit is chosen: its `#else` is in no build, and is not read.
+        let server = cond == CfgExpr::True
+            && self.syn.children(node).first().is_some_and(|&first| {
+                let mut name = first;
+                while self.kind(name) == K::ParenExpr
+                    && let Some(&inner) = self.syn.children(name).first()
+                {
+                    name = inner;
+                }
+                self.kind(name) == K::NameExpr
+                    && self.token(name, K::Ident).is_some_and(|t| self.syn.tok_text(t) == "server")
+            });
+        let [then, otherwise] = branches;
+        let branches = [then, if server { Vec::new() } else { otherwise }];
         for (nodes, cond) in branches.into_iter().zip([cond.clone(), cond.negated()]) {
             let (Some(&first), Some(&last)) = (nodes.first(), nodes.last()) else {
                 continue;
@@ -2881,6 +2898,11 @@ impl<'a> Builder<'a> {
                 };
                 let span = self.syn.tok_span(token);
                 let word = self.syn.tok_text(token).to_owned();
+                // `server` and `server(name)` (proposal B-06): the build takes the branch of its
+                // unit before the checker reads the module. Where no unit is chosen, every body stays.
+                if word == "server" {
+                    return CfgExpr::True;
+                }
                 match CfgName::parse(&word) {
                     Some(name) => CfgExpr::Name(name),
                     None => {

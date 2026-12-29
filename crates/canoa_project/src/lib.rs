@@ -44,7 +44,7 @@ pub use json::{json_entry, json_key, set_json_entry};
 pub use json::{npm_dependencies, npm_exports, npm_package_version, typescript_check_config};
 pub use memo::{Counts, MEMO_SET_LEN, Memo, MemoSet};
 pub use project::{
-    BUILD_FILES, is_package_name, normalize_path, relative_path, target_by_name, target_name,
+    BUILD_FILES, BackendConfig, is_package_name, normalize_path, relative_path, target_by_name, target_name,
     written_project_name,
 };
 pub use tool::{Tool, ToolFile, ToolPlace, map_tool_errors};

@@ -250,6 +250,13 @@ impl Parser<'_> {
                     self.bump();
                     3
                 }
+                K::Ident if self.server_mark_len(self.pos).is_some() => {
+                    mods.word.get_or_insert(self.pos);
+                    for _ in 0..self.server_mark_len(self.pos).unwrap_or(0) {
+                        self.bump();
+                    }
+                    2
+                }
                 _ if self.ts_modifier_at() => {
                     mods.ts.push(self.pos);
                     self.bump();
@@ -282,6 +289,23 @@ impl Parser<'_> {
             self.close_place(K::RParen);
         }
         self.close(m, K::Mark);
+    }
+
+    /// `server` or `server(name)` before a function (proposal B-06): the number of its tokens.
+    /// The word is a name everywhere else, so the words of a function follow it on the same line.
+    fn server_mark_len(&self, i: usize) -> Option<usize> {
+        if self.kind_at(i) != K::Ident || self.text_at(i) != "server" {
+            return None;
+        }
+        let named = self.kind_at(i + 1) == K::LParen
+            && self.kind_at(i + 2) == K::Ident
+            && self.kind_at(i + 3) == K::RParen;
+        let len = if named { 4 } else { 1 };
+        let follows = matches!(
+            self.kind_at(i + len),
+            K::FnKw | K::AsyncKw | K::ExternKw | K::ExportKw | K::PublicKw
+        );
+        (follows && !self.nl_at(i + len)).then_some(len)
     }
 
     /// A word of the row `ts-modifier` before an item (section 9.4).
@@ -1058,7 +1082,18 @@ impl Parser<'_> {
             }
         };
         let Some(m) = self.open() else { return };
+        // `server(name)`: the build unit is the backend `name` (proposal B-06).
+        let backend = kind == K::NameExpr
+            && self.text_at(self.pos) == "server"
+            && self.nth(1) == K::LParen
+            && self.nth(2) == K::Ident
+            && self.nth(3) == K::RParen;
         self.bump();
+        if backend {
+            self.bump();
+            self.bump();
+            self.bump();
+        }
         match kind {
             K::PrefixExpr => self.condition_atom(),
             K::ParenExpr => {

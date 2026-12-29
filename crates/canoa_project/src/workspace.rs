@@ -24,6 +24,11 @@ pub struct Project {
     /// Referenced manifests the host has not supplied yet, in discovery order.
     pub pending_manifests: Vec<Box<str>>,
     pub targets: Vec<TargetConfig>,
+    /// The backends of server functions of the root `canoa.json` (proposal B-06).
+    pub backends: Vec<crate::project::BackendConfig>,
+    pub default_backend: Option<Box<str>>,
+    /// The backend that this workspace builds, when it builds one.
+    pub backend: Option<Box<str>>,
     pub configs: Configs,
     /// The thread count of `par_map`.
     pub threads: usize,
@@ -88,6 +93,8 @@ pub struct Workspace {
     project: Arc<Project>,
     root_folder: Box<str>,
     project_file: ProjectFile,
+    /// The backend to build: its target and its `main` stand for those of the root package.
+    backend: Option<Box<str>>,
     project_errors: Vec<(FileId, Diagnostic)>,
     project_gen: u64,
     missing_folders: Vec<Box<str>>,
@@ -128,6 +135,14 @@ pub(crate) struct Unit {
 
 impl Workspace {
     /// Host-provided root path, used only for textual package identities and default name.
+    /// Builds the backend `name` in the place of the targets of `canoa.json` (proposal B-06).
+    pub fn set_backend(&mut self, name: Option<&str>) {
+        self.backend = name.map(Box::from);
+        self.project_changed = true;
+        self.changed = true;
+        self.last = None;
+    }
+
     pub fn set_root_folder(&mut self, path: &str) {
         if self.root_folder.as_ref() != path {
             self.root_folder = path.into();
@@ -152,11 +167,15 @@ impl Workspace {
                 packages: Vec::new(),
                 pending_manifests: Vec::new(),
                 targets: Vec::new(),
+                backends: Vec::new(),
+                default_backend: None,
+                backend: None,
                 configs: Configs::default(),
                 threads: threads.max(1),
             }),
             root_folder: "".into(),
             project_file: read_project("", &[]),
+            backend: None,
             project_errors: Vec::new(),
             project_gen: 0,
             missing_folders: Vec::new(),
@@ -288,6 +307,13 @@ impl Workspace {
                 .unwrap_or_else(|| Arc::from(""));
             let build_files = self.build_files.get(ROOT_PATH);
             self.project_file = read_project(&text, build_files.map_or(&[], |files| files));
+            let backends = self.project_file.backends.clone();
+            if let Some(name) = &self.backend
+                && let Some(backend) = backends.iter().find(|backend| &backend.name == name)
+            {
+                self.project_file.targets = vec![backend.target.clone()];
+                self.project_file.main = backend.main.clone();
+            }
             let manifests = self
                 .projects
                 .iter()
@@ -305,6 +331,9 @@ impl Workspace {
                 pending_manifests: graph.pending,
                 configs: configs(&self.project_file.targets),
                 targets: self.project_file.targets.clone(),
+                backends,
+                default_backend: self.project_file.default_backend.clone(),
+                backend: self.backend.clone(),
                 threads: self.project.threads,
             });
             self.project_gen += 1;

@@ -136,6 +136,10 @@ pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
             functions.push(function);
         }
     }
+    if placement.unit == Unit::Local {
+        // The compiler reads the word itself: every body stays and every call is direct.
+        return Placed { text: text.into(), errors, expose: None };
+    }
     let mut out = blanked.clone().into_bytes();
     let mut inserts: Vec<(u32, String)> = Vec::new();
     let mut tail = String::new();
@@ -150,8 +154,7 @@ pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
         let record = record_value(&function.fields);
         let call_args: Vec<String> = function.fields.iter().map(|f| format!("input.{}", f.0)).collect();
         let is_home = match placement.unit {
-            Unit::Local => continue,
-            Unit::Caller => false,
+            Unit::Local | Unit::Caller => false,
             Unit::Backend(name) => name == backend.name,
         };
         let head = format!(
@@ -780,12 +783,10 @@ mod tests {
     }
 
     #[test]
-    fn a_local_unit_only_removes_the_word() {
+    fn a_local_unit_keeps_the_text() {
         let out = placed(PAGE, Unit::Local, "src/page.cn");
         assert!(out.errors.is_empty(), "{:?}", out.errors);
-        assert_eq!(out.text.len(), PAGE.len());
-        assert!(out.text.contains("export        async fn buy(items: Item[], note: string)"));
-        assert!(!out.text.contains("server"));
+        assert_eq!(out.text, PAGE);
         assert!(!parse(&out.text).has_errors());
     }
 

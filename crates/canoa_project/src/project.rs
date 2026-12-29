@@ -26,7 +26,25 @@ pub(crate) struct ProjectFile {
     pub main: Option<(Box<str>, Span)>,
     pub dependencies: Vec<Dependency>,
     pub targets: Vec<TargetConfig>,
+    /// The backends of server functions (proposal B-06), in the order of the file.
+    pub backends: Vec<BackendConfig>,
+    pub default_backend: Option<Box<str>>,
     pub diagnostics: Vec<Diagnostic>,
+}
+
+/// One backend of `canoa.json`: a build unit of its own, with the module that carries its calls.
+#[derive(Clone)]
+pub struct BackendConfig {
+    pub name: Box<str>,
+    /// The target with its `out`.
+    pub target: TargetConfig,
+    /// The module of `transport`, as an import names it.
+    pub transport: Box<str>,
+    /// The entry module, as a workspace path.
+    pub main: Option<(Box<str>, Span)>,
+    /// Path patterns, as workspace paths.
+    pub include: Vec<Box<str>>,
+    pub options: Vec<(Box<str>, Box<str>)>,
 }
 
 /// The files of a package folder that choose the default of `src` (cli-and-projects, section 5.4, rule 3).
@@ -79,6 +97,8 @@ pub(crate) fn read_project(text: &str, build_files: &[&str]) -> ProjectFile {
         main: None,
         dependencies: Vec::new(),
         targets: Vec::new(),
+        backends: Vec::new(),
+        default_backend: None,
         diagnostics: Vec::new(),
     };
     let root = match parse_jsonc(text) {
@@ -97,6 +117,7 @@ pub(crate) fn read_project(text: &str, build_files: &[&str]) -> ProjectFile {
     let mut has_targets = false;
     let mut source = None;
     let mut main = None;
+    let mut default_backend = None;
     for entry in entries {
         match entry.key.as_str() {
             "name" => {
@@ -156,10 +177,36 @@ pub(crate) fn read_project(text: &str, build_files: &[&str]) -> ProjectFile {
                 has_targets = true;
                 read_targets(&entry.value, &mut file.targets, errors);
             }
+            "backends" => {
+                if let Value::Object(entries) = &entry.value.value {
+                    for backend in entries {
+                        if !is_identifier(&backend.key) {
+                            errors.push(named_value(
+                                &backend.value,
+                                "backends",
+                                "an identifier as the name of a backend",
+                                "The name of a backend matches `[A-Za-z_][A-Za-z0-9_]*`.",
+                            ));
+                            continue;
+                        }
+                        if let Some(config) = read_backend(text, backend, errors) {
+                            file.backends.retain(|old| old.name != config.name);
+                            file.backends.push(config);
+                        }
+                    }
+                } else {
+                    errors.push(value_error(&entry.value, "backends", "an object", false));
+                }
+            }
+            "defaultBackend" => {
+                if let Some(name) = string(entry, errors) {
+                    default_backend = Some((name, entry.value.span));
+                }
+            }
             _ => errors.push(unknown_key(
                 entry,
                 "canoa.json",
-                "`name`, `src`, `main`, `dependencies`, `targets`",
+                "`name`, `src`, `main`, `dependencies`, `targets`, `backends`, `defaultBackend`",
             )),
         }
     }
@@ -172,6 +219,29 @@ pub(crate) fn read_project(text: &str, build_files: &[&str]) -> ProjectFile {
         ));
     }
     file.source = source.unwrap_or_else(|| default_source(&file.targets, build_files));
+    if let Some((name, span)) = default_backend {
+        if file.backends.iter().any(|backend| &*backend.name == name) {
+            file.default_backend = Some(name.into());
+        } else {
+            errors.push(Diagnostic::new(
+                Code(5004),
+                span,
+                format!("`defaultBackend` names a backend of `backends`, and `{name}` is none."),
+            ));
+        }
+    }
+    for backend in &mut file.backends {
+        if let Some((path, span)) = backend.main.take() {
+            match join(&file.source, &path).filter(|path| is_source(path) && inside(path, &file.source)) {
+                Some(path) => backend.main = Some((path.into(), span)),
+                None => errors.push(Diagnostic::new(
+                    Code(5101),
+                    span,
+                    format!("`main` of the backend `{}` names a `.cn` or `.canoa` file in the source folder `{}`.", backend.name, file.source),
+                )),
+            }
+        }
+    }
     if let Some((path, span)) = main {
         if join("", path).is_none() {
             errors.push(Diagnostic::new(
@@ -221,7 +291,7 @@ fn read_targets(json: &Json, targets: &mut Vec<TargetConfig>, errors: &mut Vec<D
             ));
             continue;
         };
-        if let Some(config) = read_target(target, &entry.value, entry.key_span, errors) {
+        if let Some(config) = read_target(target, &entry.value, entry.key_span, &[], errors) {
             // A repeated target: the last one counts, at the place of the first.
             match targets.iter_mut().find(|config| config.target == target) {
                 Some(old) => *old = config,
@@ -231,11 +301,91 @@ fn read_targets(json: &Json, targets: &mut Vec<TargetConfig>, errors: &mut Vec<D
     }
 }
 
-/// `None` when a required key is missing or wrong: such a target has no configuration.
+/// The keys of a backend that are not keys of its target.
+const BACKEND_KEYS: [&str; 5] = ["target", "transport", "main", "include", "options"];
+
+/// One entry of `backends`. Its other keys are the keys of its target, as in `targets`.
+fn read_backend(text: &str, entry: &Entry, errors: &mut Vec<Diagnostic>) -> Option<BackendConfig> {
+    let object = format!("backends.{}", entry.key);
+    let Value::Object(entries) = &entry.value.value else {
+        errors.push(value_error(&entry.value, &object, "an object", false));
+        return None;
+    };
+    let mut target = None;
+    let mut transport = None;
+    let mut main = None;
+    let mut include = Vec::new();
+    let mut options = Vec::new();
+    for key in entries {
+        match key.key.as_str() {
+            "target" => {
+                if let Some(name) = string(key, errors) {
+                    target = target_by_name(name);
+                    if target.is_none() {
+                        errors.push(value_error(&key.value, "target", "one of `ts`, `rust`, `swift`, `kotlin`", true));
+                    }
+                }
+            }
+            "transport" => transport = string(key, errors),
+            "main" => main = string(key, errors).map(|path| (Box::from(path), key.value.span)),
+            "include" => {
+                let source = &text[key.value.span.start as usize..key.value.span.end as usize];
+                match serde_json::from_str::<Vec<String>>(source) {
+                    Ok(patterns) => {
+                        for pattern in patterns {
+                            match checked_path(key, &pattern, false, errors) {
+                                Some(path) => include.push(path.into()),
+                                None => {}
+                            }
+                        }
+                    }
+                    Err(_) => errors.push(value_error(&key.value, "include", "an array of path patterns", false)),
+                }
+            }
+            "options" => {
+                if let Value::Object(entries) = &key.value.value {
+                    for option in entries {
+                        if let Some(value) = string(option, errors) {
+                            options.push((option.key.as_str().into(), value.into()));
+                        }
+                    }
+                } else {
+                    errors.push(value_error(&key.value, "options", "an object of strings", false));
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(transport) = transport else {
+        if !entries.iter().any(|key| key.key == "transport") {
+            errors.push(missing_key(entry.key_span, &object, "transport", "a module, as an import names it"));
+        }
+        return None;
+    };
+    let Some(target) = target else {
+        if !entries.iter().any(|key| key.key == "target") {
+            errors.push(missing_key(entry.key_span, &object, "target", "one of `ts`, `rust`, `swift`, `kotlin`"));
+        }
+        return None;
+    };
+    let target = read_target(target, &entry.value, entry.key_span, &BACKEND_KEYS, errors)?;
+    Some(BackendConfig {
+        name: entry.key.as_str().into(),
+        target,
+        transport: transport.into(),
+        main,
+        include,
+        options,
+    })
+}
+
+/// `None` when a required key is missing or wrong: such a target has no configuration. `skip` holds
+/// the keys of the object that belong to something else.
 fn read_target(
     target: Target,
     json: &Json,
     object_span: Span,
+    skip: &[&str],
     errors: &mut Vec<Diagnostic>,
 ) -> Option<TargetConfig> {
     let name = target_name(target);
@@ -275,6 +425,9 @@ fn read_target(
     let mut server = None;
     let mut platform_ok = true;
     for entry in entries {
+        if skip.contains(&entry.key.as_str()) {
+            continue;
+        }
         match (target, entry.key.as_str()) {
             (_, "out") => {
                 if let Some(path) = string(entry, errors)
