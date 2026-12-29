@@ -1194,6 +1194,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-editors-96 | 3.18 | In raw Rust, a closure on the line after the block of a statement, or after an attribute, has its own parameters: `if a { }`, and then `\|b\| b`. A field of a pattern that starts with a bar starts no closure: `Foo { a: \| A(v), b: \| B \| C }`. |
 | CD-editors-97 | 3.18 | The places of a raw text that declare a type are found once for each question, so a type with many words stays fast, and a type that the text declares has no names of a package, however far its declaration is. |
 | CD-editors-98 | 3.18 | In raw Rust, the names that a `use` takes come from its path, also with braces, with `as` and over lines: after `use std::path::{Path, PathBuf};`, `PathBuf` is that of `std::path`. They are nearer than an import of the file, and one of a module that is not known has no names. A `use` is for the whole block that has it, and not for a value from outside that block. |
+| CD-editors-99 | 3.18 | The files that a module imports by a relative path, `rust:./file.rs`, `swift:./file.swift`, `kotlin:./file.kt` and `ts:./file.ts`, have suggestions like a package, with no tool and no package of the target: the files in a specifier, the names in the braces and in raw text, the members, hover and definition. The server reads the file on the disk. |
 
 ### toolchain/npm-and-vite.md
 

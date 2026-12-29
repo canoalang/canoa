@@ -18,25 +18,32 @@ pub(super) struct Item {
 
 const TYPES: [&str; 6] = ["struct", "class", "enum", "protocol", "actor", "typealias"];
 
-/// The public declarations of a source or interface file.
-fn parse(text: &str, path: &Path) -> Vec<Item> {
+/// The public declarations of a source or interface file. `own`: a file of the program, with its `internal` ones.
+fn parse(text: &str, path: &Path, own: bool) -> Vec<Item> {
     let scan = Scan::of(text, path);
     let mut found = Vec::new();
-    block(&scan, 0, scan.len(), "", false, &mut found);
+    // A file that a module imports by its path is in the module of the program, so `internal` names are seen.
+    block(&scan, 0, scan.len(), "", (own, own), &mut found);
     found
 }
 
-/// `open`: a declaration with no `public` is public too, as in a public extension and in a protocol.
-fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &mut Vec<Item>) {
+/// `open`: a declaration with no `public` is public too, as in a public extension and in a protocol. `own` as in `parse`.
+fn block(
+    scan: &Scan,
+    mut at: usize,
+    end: usize,
+    of: &str,
+    (open, own): (bool, bool),
+    found: &mut Vec<Item>,
+) {
     let (mut public, mut hidden, mut on_type) = (false, false, false);
     let mut first = at;
     while at < end {
         let word = scan.word(at);
         match word {
             "public" | "open" if !scan.is(at + 1, b'(') => public = true,
-            "private" | "fileprivate" | "internal" | "package" if !scan.is(at + 1, b'(') => {
-                hidden = true
-            }
+            "private" | "fileprivate" if !scan.is(at + 1, b'(') => hidden = true,
+            "internal" | "package" if !scan.is(at + 1, b'(') => hidden |= !own,
             "static" => on_type = true,
             // `class func` is a member of the type.
             "class"
@@ -121,7 +128,8 @@ fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &m
                                 name += if scan.is(name + 1, b'.') { 2 } else { 3 };
                             }
                             above(scan, scan.word(name), name + 1, stop, found);
-                            block(scan, from, to, scan.word(name), public, found);
+                            let open = public || own && !hidden;
+                            block(scan, from, to, scan.word(name), (open, own), found);
                         }
                     }
                     _ if TYPES.contains(&word) => {
@@ -130,7 +138,8 @@ fn block(scan: &Scan, mut at: usize, end: usize, of: &str, open: bool, found: &m
                             above(scan, name, at + 2, stop, found);
                         }
                         if let Some((from, to)) = body.filter(|_| shown) {
-                            block(scan, from, to, name, word == "protocol", found);
+                            let open = own || word == "protocol";
+                            block(scan, from, to, name, (open, own), found);
                         }
                     }
                     _ => {}
@@ -201,6 +210,12 @@ pub(super) fn heads(head: &str, name: &str) -> (String, String) {
     let Some(open) = rest.find('(') else {
         return Default::default();
     };
+    // `let shared = Clock(…)` in a source file.
+    if let Some(value) = rest.trim_start().strip_prefix('=') {
+        let ty = value.split('(').next().unwrap_or_default().trim();
+        let made = ty.starts_with(char::is_uppercase) && ty.chars().all(char::is_alphanumeric);
+        return (if made { ty.into() } else { String::new() }, String::new());
+    }
     let mut depth = 0;
     let close = rest[open..].char_indices().find(|(_, c)| {
         depth += i32::from(*c == '(') - i32::from(*c == ')');
@@ -331,6 +346,10 @@ pub(super) fn specifiers(root: &Path) -> Vec<NativeName> {
 
 /// The declarations of a module: of its interface file, or of its source.
 fn items(root: &Path, files: &mut Files<Vec<Item>>, module: &str) -> Vec<Arc<Vec<Item>>> {
+    if let Some((path, _)) = super::files::path(module) {
+        let read = |path: &Path| Some(parse(&read(path)?, path, true));
+        return files.get(&root.join(path), read).into_iter().collect();
+    }
     if let Some((_, folder)) = sources(root).into_iter().find(|(name, _)| name == module) {
         let mut found = Vec::new();
         let mut work = vec![folder];
@@ -341,7 +360,7 @@ fn items(root: &Path, files: &mut Files<Vec<Item>>, module: &str) -> Vec<Arc<Vec
                 if is_folder {
                     work.push(path);
                 } else if path.extension().is_some_and(|end| end == "swift") {
-                    found.extend(files.get(&path, |path| Some(parse(&read(path)?, path))));
+                    found.extend(files.get(&path, |path| Some(parse(&read(path)?, path, false))));
                 }
             }
         }
@@ -359,7 +378,7 @@ fn items(root: &Path, files: &mut Files<Vec<Item>>, module: &str) -> Vec<Arc<Vec
             });
             if let Some((_, path)) = interface {
                 return files
-                    .get(&path, |path| Some(parse(&read(path)?, path)))
+                    .get(&path, |path| Some(parse(&read(path)?, path, false)))
                     .into_iter()
                     .collect();
             }
@@ -459,6 +478,21 @@ fn exported(module: &str) -> &[&str] {
     }
 }
 
+/// The modules that a source file imports.
+fn imports(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter_map(|line| {
+        let words: Vec<_> = line.split_whitespace().collect();
+        let at = words.iter().position(|word| *word == "import")?;
+        let attributes = words[..at].iter();
+        let mut known = attributes.map(|word| word.starts_with('@') || *word == "public");
+        // `import struct Foundation.Date` has the module of `Date`.
+        let name = words[at + 1..]
+            .last()
+            .filter(|_| known.all(|known| known))?;
+        name.trim_end_matches(';').split('.').next()
+    })
+}
+
 fn all(root: &Path, files: &mut Files<Vec<Item>>, module: &str) -> Vec<Arc<Vec<Item>>> {
     let modules = exported(module);
     let modules = if modules.is_empty() {
@@ -488,7 +522,13 @@ pub(super) fn members(
     name: &str,
     access: Access,
 ) -> Vec<NativeName> {
-    let own_items = all(root, files, module);
+    let mut own_items = all(root, files, module);
+    // The declarations of a file name the types of its imports.
+    if let Some((path, _)) = super::files::path(module) {
+        for module in imports(&read(&root.join(path)).unwrap_or_default()) {
+            own_items.extend(all(root, files, module));
+        }
+    }
     let library = match module {
         "Swift" => Vec::new(),
         _ => all(root, files, "Swift"),
@@ -552,7 +592,7 @@ extension Swift::String {
 public var limit: Swift.Int { get }
 public func _hidden()
 "#;
-        let found = parse(text, Path::new("a.swiftinterface"));
+        let found = parse(text, Path::new("a.swiftinterface"), false);
         assert_eq!(found[1].above, ["Sendable"]);
         let found: Vec<_> = found
             .into_iter()

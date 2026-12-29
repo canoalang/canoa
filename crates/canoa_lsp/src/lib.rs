@@ -646,9 +646,8 @@ impl Server {
             }
             _ => None,
         };
-        let native = named
-            .filter(|name| name.place.target != Target::Ts)
-            .and_then(|name| self.native(method, &path, &name, &text));
+        // For TypeScript the engine answers first, and this is the answer when it does not run.
+        let native = named.and_then(|name| self.native(method, &path, &name, &text));
         if let Some(native) = native {
             return vec![response(native)];
         }
@@ -687,7 +686,7 @@ impl Server {
         };
         vec![response(result)]
     }
-    /// The hover or the definition of a name of Rust, Swift or Kotlin (section 3.18).
+    /// The hover or the definition of a name of another language (section 3.18).
     fn native(
         &mut self,
         method: &str,
@@ -740,6 +739,7 @@ impl Server {
                 _ => return None,
             };
             let root = session::file_path(&self.root)?;
+            let module = canoa_host::native_module(path, target, &module);
             let file = self.packages.module_file(&root, target, &module)?;
             Some((file, Span::new(0, 0)))
         })?;
@@ -790,6 +790,9 @@ impl Server {
             return Vec::new();
         };
         let target = place.target;
+        // A relative path is one from the Canoa file.
+        let named = |text: &str| canoa_host::native_module(path, target, text);
+        let place = place.clone().with_modules(named);
         let packages = &mut self.packages;
         match &place.names {
             N::Modules { typed } => packages.specifiers(&root, &root.join(path), target, typed),

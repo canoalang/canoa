@@ -297,6 +297,14 @@ impl Classes {
         }
     }
 
+    /// The path of a type that a package has.
+    pub fn known(&self, package: &str, name: &str) -> Option<String> {
+        let path = self.path(package, name);
+        let known = self.types().iter().any(|one| one.name == path)
+            || self.archives.iter().any(|archive| archive.holds(&path));
+        known.then_some(path)
+    }
+
     /// The class of a type alias, with its name.
     fn alias(&self, one: &Declared) -> Option<(Arc<NativeClass>, String)> {
         let name = one.receiver.as_ref().filter(|_| one.is_alias())?;

@@ -563,3 +563,136 @@ fn a_wildcard_offers_no_name_that_the_server_made() {
         assert!(!answer.to_string().contains("__completion"), "{answer}");
     }
 }
+
+/// A hand-written file of each target next to the module gives its names, with no package of the target (section 3.18).
+#[test]
+fn a_native_file_gives_its_names_and_the_members_of_its_types() {
+    let config = r#"{ "name": "app", "src": "src", "targets": { "ts": { "platform": "node" }, "rust": {}, "swift": { "module": "App" }, "kotlin": { "platform": "jvm", "package": "app" } } }"#;
+    let mut scene = Scene::new(&[
+        ("canoa.json", config),
+        ("src/ui/main.cn", ""),
+        (
+            "src/ui/clock.ts",
+            "export class Clock {}\nexport function open(at: { zone: string }): Clock { return new Clock() }\nfunction hidden() {}\nconst a = 1\nexport { a as first }\n",
+        ),
+        (
+            "src/ui/clock.rs",
+            "pub struct Clock { pub zones: Map<u8, Zone>, pub zone: Zone, secret: u8 }\nimpl Clock { pub fn new() -> Clock { todo!() } fn hidden(&self) {} }\npub struct Zone { pub id: u8 }\npub enum Mode { Fast, Slow }\npub fn open() -> Clock { todo!() }\nfn hidden() {}\n",
+        ),
+        (
+            "src/ui/clock.swift",
+            "struct Clock {\n  let zone: Zone\n  private var secret = 1\n  static let shared = Clock(zone: Zone(id: 1))\n}\nstruct Zone { let id: Int }\nfunc open() -> Clock { Clock.shared }\nfileprivate func hidden() {}\n",
+        ),
+        (
+            "src/ui/clock.kt",
+            "package app.clock\n\nclass Clock(val zone: Zone, private val secret: Int) : Base() {\n  companion object { fun system(): Clock = main }\n  class Zone(val id: Int)\n  private fun hidden() { val inner = 1 }\n}\nopen class Base { fun base(): Clock.Zone { return main.zone } }\nenum class Mode { FAST, SLOW; fun next(): Mode = FAST }\nval main = Clock(Clock.Zone(1), 1)\nfun open(): Clock = main\nprivate fun hidden() {}\n",
+        ),
+    ]);
+    scene.open("src/ui/main.cn");
+    let hidden = ["hidden", "secret", "inner"];
+    // The import and the raw text, with `¦` at the place of the question, and names that the answer has.
+    for (target, import, raw, wanted) in [
+        ("ts", "{ open } from \"ts:./¦\"", "", "./clock.ts"),
+        ("ts", "{ ¦ } from \"ts:./clock.ts\"", "", "Clock first open"),
+        ("rust", "{ open } from \"rust:./¦\"", "", "./clock.rs"),
+        (
+            "rust",
+            "{ ¦ } from \"rust:../ui/clock.rs\"",
+            "",
+            "Clock Mode Zone open",
+        ),
+        (
+            "rust",
+            "{ open } from \"rust:./clock.rs\"",
+            "open().¦",
+            "zone zones",
+        ),
+        (
+            "rust",
+            "{ open } from \"rust:./clock.rs\"",
+            "open().zone.¦",
+            "id",
+        ),
+        (
+            "rust",
+            "{ Clock } from \"rust:./clock.rs\"",
+            "Clock::¦",
+            "new",
+        ),
+        (
+            "rust",
+            "{ Mode } from \"rust:./clock.rs\"",
+            "Mode::¦",
+            "Fast Slow",
+        ),
+        ("swift", "\"swift:./¦\"", "", "./clock.swift"),
+        ("swift", "\"swift:./clock.swift\"", "¦", "Clock Zone open"),
+        ("swift", "\"swift:./clock.swift\"", "Clock.shared.¦", "zone"),
+        ("swift", "\"swift:./clock.swift\"", "open().zone.¦", "id"),
+        ("kotlin", "{ open } from \"kotlin:./¦\"", "", "./clock.kt"),
+        (
+            "kotlin",
+            "{ ¦ } from \"kotlin:./clock.kt\"",
+            "",
+            "Base Clock Mode main open",
+        ),
+        (
+            "kotlin",
+            "{ Clock } from \"kotlin:./clock.kt\"",
+            "Clock.¦",
+            "Zone system",
+        ),
+        (
+            "kotlin",
+            "{ open } from \"kotlin:./clock.kt\"",
+            "open().¦",
+            "base zone",
+        ),
+        (
+            "kotlin",
+            "{ main } from \"kotlin:./clock.kt\"",
+            "main.base().¦",
+            "id",
+        ),
+        (
+            "kotlin",
+            "{ Mode } from \"kotlin:./clock.kt\"",
+            "Mode.¦",
+            "FAST SLOW entries",
+        ),
+        (
+            "kotlin",
+            "{ Mode } from \"kotlin:./clock.kt\"",
+            "Mode.FAST.¦",
+            "next",
+        ),
+    ] {
+        let text = format!(
+            "#if ({target}) {{\n  import {import}\n}}\n\nextern fn f() {{ {target}`{raw}` }}\n"
+        );
+        let place = text.split('¦').next().unwrap().to_owned();
+        let text = text.replace('¦', "");
+        scene.change("src/ui/main.cn", &text);
+        let line = place.matches('\n').count() as u32;
+        let character = place.rsplit('\n').next().unwrap().len() as u32;
+        let params = scene.at("src/ui/main.cn", line, character);
+        let answer = scene.request("textDocument/completion", params);
+        let items = answer["result"]["items"].as_array().unwrap();
+        let has = |name: &str| items.iter().any(|item| item["label"] == name);
+        for name in wanted.split(' ') {
+            assert!(has(name), "no {name} in {text}");
+        }
+        for name in hidden {
+            assert!(!has(name), "{name} in {text}");
+        }
+    }
+    // The definition of a name, and of the file.
+    let text = "#if (kotlin) {\n  import { open } from \"kotlin:./clock.kt\"\n}\n";
+    scene.change("src/ui/main.cn", text);
+    for (needle, line) in [("{ op", 10), ("./clo", 0)] {
+        let params = scene.after("src/ui/main.cn", needle);
+        let answer = scene.request("textDocument/definition", params).to_string();
+        assert!(answer.contains("clock.kt"), "{answer}");
+        assert!(answer.contains(&format!("\"line\":{line}")), "{answer}");
+    }
+}

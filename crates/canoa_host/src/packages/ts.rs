@@ -2,12 +2,9 @@
 //! TypeScript engine gives the names of a module.
 use super::*;
 
-pub(super) fn specifiers(root: &Path, file: &Path, typed: &str) -> Vec<NativeName> {
+pub(super) fn specifiers(root: &Path) -> Vec<NativeName> {
     let module = |name: String| NativeName::new(name, NativeKind::Module);
-    if typed.starts_with('.') {
-        return files(file, typed).into_iter().map(module).collect();
-    }
-    let mut found: Vec<_> = ["global", "./", "../"].map(String::from).into();
+    let mut found = vec!["global".to_string()];
     // Each folder above the project can hold a manifest and packages, as in a workspace.
     for dir in root.ancestors() {
         let Some(manifest) = read(&dir.join("package.json")) else {
@@ -61,27 +58,6 @@ pub(super) fn specifiers(root: &Path, file: &Path, typed: &str) -> Vec<NativeNam
         }
     }
     found.into_iter().map(module).collect()
-}
-
-/// The TypeScript and JavaScript files, and the folders, in the folder that `typed` names from the Canoa file.
-fn files(file: &Path, typed: &str) -> Vec<String> {
-    let folder = typed.rfind('/').map_or("", |end| &typed[..=end]);
-    let Some(own) = file.parent().filter(|_| !folder.is_empty()) else {
-        return vec!["./".into(), "../".into()];
-    };
-    entries(&own.join(folder))
-        .into_iter()
-        .filter(|(name, _)| !name.starts_with('.') && name != "node_modules")
-        .filter_map(|(name, path)| {
-            if path.is_dir() {
-                return Some(format!("{folder}{name}/"));
-            }
-            let kinds = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
-            let generated = name.ends_with(".cn.ts") || name.ends_with(".d.ts");
-            (kinds.iter().any(|kind| name.ends_with(kind)) && !generated)
-                .then(|| format!("{folder}{name}"))
-        })
-        .collect()
 }
 
 /// Whether the `lib` of the project has the DOM: a `tsconfig.json` names it, or names no `lib`, whose default has it.

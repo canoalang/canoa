@@ -209,9 +209,10 @@ impl Module {
             };
             match word {
                 "fn" => item(scan.word(at + 1), NativeKind::Function, Vec::new()),
-                "struct" | "type" => item(scan.word(at + 1), NativeKind::Type, Vec::new()),
-                "union" if !scan.word(at + 1).is_empty() => {
-                    item(scan.word(at + 1), NativeKind::Type, Vec::new());
+                "type" => item(scan.word(at + 1), NativeKind::Type, Vec::new()),
+                "struct" | "union" if !scan.word(at + 1).is_empty() => {
+                    let fields = body.map_or(Vec::new(), |(from, to)| fields(scan, from, to));
+                    item(scan.word(at + 1), NativeKind::Type, fields);
                 }
                 "enum" => {
                     let variants = body.map_or(Vec::new(), |(from, to)| variants(scan, from, to));
@@ -426,6 +427,35 @@ impl Module {
 /// Whether an attribute says that a program cannot, or should not, name the item.
 fn closed(attribute: &str) -> bool {
     attribute.starts_with("[unstable") || attribute.contains("hidden")
+}
+
+/// The public fields of the struct body `at..end`.
+fn fields(scan: &Scan, mut at: usize, end: usize) -> Vec<NativeName> {
+    let mut found = Vec::new();
+    while at < end {
+        let (first, mut hidden) = (at, false);
+        while scan.is(at, b'#') {
+            hidden |= closed(scan.source(at + 1, scan.skip(at + 1)));
+            at = scan.skip(at + 1);
+        }
+        let start = at;
+        // The comma of `Map<K, V>` ends no field.
+        let mut depth = 0;
+        while at < end && !(depth == 0 && scan.is(at, b',')) {
+            depth += i32::from(scan.is(at, b'<'));
+            depth -= i32::from(scan.is(at, b'>') && !scan.is(at - 1, b'-'));
+            at = scan.skip(at);
+        }
+        if scan.word(start) == "pub" && scan.is(start + 2, b':') && !hidden {
+            found.push(NativeName {
+                detail: Some(scan.head(start, at)),
+                place: scan.place(first, start + 1),
+                ..NativeName::new(scan.word(start + 1), NativeKind::Field)
+            });
+        }
+        at += 1;
+    }
+    found
 }
 
 /// The variants of the enum body `at..end`.
@@ -954,6 +984,9 @@ impl<'a> Cargo<'a> {
                 .map(|dir| dir.join(&below))
                 .find(|path| path.is_file());
         }
+        if let Some((path, _)) = files::path(name) {
+            return Some(self.root.join(path)).filter(|path| path.is_file());
+        }
         if name == "crate" {
             return library(self.manifest.as_ref()?.0.parent()?);
         }
@@ -1059,14 +1092,16 @@ impl<'a> Cargo<'a> {
                 }
             }
         }
-        // The value of a trait has its functions; a type also has its variants.
+        // The value of a trait has its functions, and that of a struct its fields; a type has its variants.
         let own = self
             .item_members(&found.krate, &found.path, &name)
             .into_iter();
         let own = scoped(own.collect(), &found.krate, &found.path, "Self").into_iter();
-        members.extend(
-            own.filter(|member| access == Access::Type || member.kind == NativeKind::Function),
-        );
+        members.extend(own.filter(|member| match member.kind {
+            NativeKind::Function => true,
+            NativeKind::Field => access == Access::Value,
+            _ => access == Access::Type,
+        }));
         // What a value gives by its `Deref`.
         let mut place = Found {
             item: None,

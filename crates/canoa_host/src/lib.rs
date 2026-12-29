@@ -22,6 +22,7 @@ mod registry;
 pub use mirror::{apply_typescript_mirror, apply_typescript_mirror_result};
 pub use packages::{
     Access, NativeClass, NativeKind, NativeName, NativePlace, Operand, Packages, Written,
+    native_module,
 };
 pub use registry::{Client, ModulesLock, Outcome, lock_modules, npm_settings};
 mod typescript;

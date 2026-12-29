@@ -139,10 +139,13 @@ The packages of your targets give suggestions too, with nothing to configure:
 
 | Where | What you get |
 | --- | --- |
-| `import { x } from "ts:` (also `rust:`, `swift:`, `kotlin:`) | the packages of your project, the standard library, and for `ts:` your own files |
-| `import { } from "rust:std::collections"` | the names of the module: types, functions, constants |
+| `import { x } from "ts:` (also `rust:`, `swift:`, `kotlin:`) | the packages of your project, the standard library, and your own files: `"rust:./file.rs"` |
+| `import { } from "rust:std::collections"` (also `"kotlin:./file.kt"`) | the names of the module or of your file: types, functions, constants |
 | `value as ` | the types that you imported from `ts:` |
 | native text, such as `` rust`map.` `` | the parameters, the imports and the names of the language; after a `.` or `::`, the members of the type |
+
+Your own `.ts`, `.rs`, `.swift` and `.kt` files need no tool of their language: save the file, and its names are there. In TypeScript
+text, the members after a `.` and names such as `Math` need the package `typescript` 7 in your project: `npm install -D typescript`.
 
 The names come from what is on your disk: `node_modules`, the sources that Cargo downloaded, the Gradle cache and the JDK, and
 the Swift toolchain. A package that you did not install yet has no suggestions; build the project one time to get

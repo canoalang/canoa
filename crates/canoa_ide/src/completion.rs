@@ -1014,23 +1014,25 @@ fn import_names(ctx: &Ctx, import: NodeId, word: Span, list: &mut List) {
         .filter_map(|spec| src.name(spec).map(|(_, name)| name))
         .filter(|name| *name != MISSING)
         .collect();
-    let module = match ctx.snapshot.import_target(ctx.file.file, index) {
-        Some(canoa_check::ImportTarget::Module(module)) => *module,
-        Some(canoa_check::ImportTarget::Foreign { target, .. }) => {
-            let module = hir.summary.imports.get(index);
-            let module = module.and_then(|import| canoa_check::foreign_specifier(&import.spec));
-            list.foreign = module.map(|(_, module)| ForeignPlace {
-                target: *target,
-                edit: word,
-                names: ForeignNames::Module {
-                    name: module.into(),
-                    listed: listed.iter().map(|name| name.to_string()).collect(),
-                },
-            });
-            return;
-        }
-        _ => return,
+    // A package that is not installed, and a file that is not there yet, still say which language is asked.
+    let spec = hir.summary.imports.get(index).map(|import| &*import.spec);
+    if let Some((target, module)) = spec.and_then(canoa_check::foreign_specifier) {
+        list.foreign = Some(ForeignPlace {
+            target,
+            edit: word,
+            names: ForeignNames::Module {
+                name: module.into(),
+                listed: listed.iter().map(|name| name.to_string()).collect(),
+            },
+        });
+        return;
+    }
+    let Some(canoa_check::ImportTarget::Module(module)) =
+        ctx.snapshot.import_target(ctx.file.file, index)
+    else {
+        return;
     };
+    let module = *module;
     let sigs = ctx.sigs();
     let own = (sigs.defs.iter()).filter(|(def, _)| def.file == module && exported(sigs, **def));
     let reexports = sigs.reexports.get(&module).into_iter().flatten();

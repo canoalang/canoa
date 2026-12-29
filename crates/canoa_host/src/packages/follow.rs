@@ -54,7 +54,7 @@ impl Step<'_> {
 
 impl Typed {
     /// `modules`: those of the declaration that writes the type.
-    fn read(target: Target, text: &str, modules: &[String]) -> Option<Typed> {
+    pub fn read(target: Target, text: &str, modules: &[String]) -> Option<Typed> {
         let optional = target != Target::Rust && text.trim_end().ends_with(['?', '!']);
         if target == Target::Rust {
             let (module, name, arguments) = rust::type_of(text)?;
@@ -575,6 +575,10 @@ impl Packages {
                 one.signature.result.clone(),
                 vec![one.signature.input.clone()],
             ),
+            Target::Rust if one.kind == NativeKind::Field => {
+                let ty = head.split_once(": ").map_or("", |(_, ty)| ty);
+                (ty.to_string(), Vec::new())
+            }
             Target::Rust => rust::heads(head),
             Target::Swift => {
                 let (result, input) = swift::heads(head, &one.name);

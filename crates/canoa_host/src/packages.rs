@@ -1,9 +1,11 @@
 //! The names of native packages, for completion (editors and LSP, section 3.18): it reads the files that the package
 //! tools of each target left on the disk, and starts no program.
 mod built_in;
+mod files;
 mod follow;
 mod java;
 mod kotlin;
+mod kotlin_source;
 mod metadata;
 mod rust;
 mod scan;
@@ -12,6 +14,7 @@ mod swift;
 mod ts;
 mod typed;
 
+pub use files::native_module;
 pub use sources::NativeClass;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -264,6 +267,8 @@ pub struct Packages {
     rust: Files<rust::Module>,
     swift: Files<Vec<swift::Item>>,
     archives: Files<java::Archive>,
+    /// The files of Kotlin that a module imports by a relative path.
+    kotlin: Files<kotlin_source::Source>,
     /// The archives of a Kotlin project.
     jars: Recent<PathBuf>,
     preludes: [Recent<NativeName>; 4],
@@ -281,25 +286,42 @@ impl Packages {
         target: Target,
         typed: &str,
     ) -> Vec<NativeName> {
-        sorted(match target {
-            Target::Ts => ts::specifiers(root, file, typed),
+        if typed.starts_with('.') {
+            let names = files::beside(file, target, typed).into_iter();
+            return sorted(
+                names
+                    .map(|name| NativeName::new(name, NativeKind::Module))
+                    .collect(),
+            );
+        }
+        let mut found = match target {
+            Target::Ts => ts::specifiers(root),
             Target::Rust => rust::Cargo::new(root, &mut self.rust).specifiers(typed),
             Target::Swift => swift::specifiers(root),
             Target::Kotlin => {
                 kotlin::Classes::new(root, &mut self.archives, &mut self.jars).packages()
             }
-        })
+        };
+        if typed.is_empty() {
+            found.extend(["./", "../"].map(|name| NativeName::new(name, NativeKind::Module)));
+        }
+        sorted(found)
     }
 
-    /// The names of a module; nothing for TypeScript, whose compiler gives them.
+    /// The names of a module. For TypeScript those of a file of the project: its compiler gives the others.
     pub fn names(&mut self, root: &Path, target: Target, module: &str) -> Vec<NativeName> {
         sorted(match target {
-            Target::Ts => Vec::new(),
+            Target::Ts => files::path(module)
+                .and_then(|(path, _)| files::typescript(&root.join(path)))
+                .map_or(Vec::new(), |path| files::exports(&path)),
             Target::Rust => rust::Cargo::new(root, &mut self.rust).names(module),
             Target::Swift => swift::names(root, &mut self.swift, module),
-            Target::Kotlin => {
-                kotlin::Classes::new(root, &mut self.archives, &mut self.jars).names(module)
-            }
+            Target::Kotlin => match self.kotlin_source(root, module) {
+                Some(source) => source.names.clone(),
+                None => {
+                    kotlin::Classes::new(root, &mut self.archives, &mut self.jars).names(module)
+                }
+            },
         })
     }
 
@@ -348,6 +370,13 @@ impl Packages {
 
     /// The source file of a module, for the targets whose packages have one.
     pub fn module_file(&mut self, root: &Path, target: Target, module: &str) -> Option<PathBuf> {
+        if let Some((path, "")) = files::path(module) {
+            let path = root.join(path);
+            return match target {
+                Target::Ts => files::typescript(&path),
+                _ => path.is_file().then_some(path),
+            };
+        }
         match target {
             Target::Rust => rust::Cargo::new(root, &mut self.rust).source(module),
             _ => None,
@@ -410,6 +439,10 @@ impl Packages {
             }
             Target::Swift => swift::members(root, &mut self.swift, module, name, access),
             Target::Kotlin => {
+                let imports = written.imports.iter();
+                let sources: Vec<_> = imports
+                    .map(|(module, ..)| self.kotlin_source(root, module))
+                    .collect();
                 let classes = kotlin::Classes::new(root, &mut self.archives, &mut self.jars);
                 // They are the same until an archive changes.
                 let (known, extensions) = &mut self.extensions;
@@ -423,12 +456,25 @@ impl Packages {
                     own.or_insert_with(|| classes.extensions(packages)).clone()
                 };
                 let mut found = of("", &EVERY_FILE);
-                for (module, there, here) in written.imports {
-                    let own = of(module, &[module]).into_iter();
+                for ((module, there, here), source) in written.imports.iter().zip(sources) {
+                    let own = match source {
+                        Some(source) => {
+                            let names = source.names.iter();
+                            names
+                                .filter(|one| one.receiver.is_some())
+                                .cloned()
+                                .collect()
+                        }
+                        None => of(module, &[module]),
+                    };
+                    let own = own.into_iter();
                     found.extend(own.filter(|one| one.name == *there).map(|one| NativeName {
                         name: here.clone(),
                         ..one
                     }));
+                }
+                if files::path(module).is_some() {
+                    return self.kotlin_source_members(root, module, written, access, &found);
                 }
                 classes.members(module, name, access, written.arguments, &found)
             }

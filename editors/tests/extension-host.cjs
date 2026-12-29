@@ -188,6 +188,32 @@ exports.run = async () => {
   if (manifestBefore === undefined) fs.rmSync(manifest);
   else fs.writeFileSync(manifest, manifestBefore);
 
+  // The hand-written files of the package: the names in the braces, and in the native text.
+  for (const [target, file, source, raw, wanted] of [
+    ['ts', 'clock.ts', 'export function openClock(): number { return 1 }\n', '', 'openClock'],
+    ['rust', 'clock.rs', 'pub struct Clock { pub zone: u8 }\npub fn openClock() -> Clock { todo!() }\n', 'openClock().', 'zone'],
+    ['swift', 'clock.swift', 'struct Clock { let zone: Int }\nfunc openClock() -> Clock { Clock(zone: 1) }\n', 'openClock().', 'zone'],
+    ['kotlin', 'clock.kt', 'package app\nclass Clock(val zone: Int)\nfun openClock(): Clock = Clock(1)\n', 'openClock().', 'zone'],
+  ]) {
+    const native = path.join(folder.uri.fsPath, 'src', file);
+    fs.writeFileSync(native, source);
+    const names = target === 'swift' ? '' : '{ openClock } from ';
+    for (const [text, label] of [
+      [`import ${names}"${target}:./${file}"\nextern fn f() { ${target}\`${raw}¦\` }\n`, wanted],
+      ...(names ? [[`import { ¦ } from "${target}:./${file}"\n`, 'openClock']] : []),
+    ]) {
+      const nativeEdit = new vscode.WorkspaceEdit();
+      nativeEdit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)),
+        text.replace('¦', ''));
+      assert.ok(await vscode.workspace.applyEdit(nativeEdit));
+      const found = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', uri,
+        document.positionAt(text.indexOf('¦')));
+      const labels = found.items.map(item => typeof item.label === 'string' ? item.label : item.label.label);
+      assert.ok(labels.includes(label), `${text}: ${labels.slice(0, 20)}`);
+    }
+    fs.rmSync(native);
+  }
+
   const edit = new vscode.WorkspaceEdit();
   const text = 'export fn main() { const changed = 42; print(changed) }\n';
   edit.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length)), text);

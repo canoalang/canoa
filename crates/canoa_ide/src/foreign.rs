@@ -101,6 +101,43 @@ pub enum ForeignNames {
     },
 }
 
+impl ForeignPlace {
+    /// The place with `name` of each text that can hold the name of a module.
+    pub fn with_modules(mut self, name: impl Fn(&str) -> String) -> Self {
+        let all = |texts: &mut Vec<String>| texts.iter_mut().for_each(|text| *text = name(text));
+        match &mut self.names {
+            ForeignNames::Modules { .. } => {}
+            ForeignNames::Module { name: module, .. } | ForeignNames::Types { module } => {
+                *module = name(module);
+            }
+            ForeignNames::Global { modules } => all(modules),
+            ForeignNames::Members {
+                modules,
+                name: own,
+                arguments,
+                imports,
+                steps,
+                with,
+                ..
+            } => {
+                all(modules);
+                all(arguments);
+                all(steps);
+                *own = name(own);
+                for (module, ..) in imports {
+                    *module = name(module);
+                }
+                for one in with {
+                    all(&mut one.modules);
+                    all(&mut one.arguments);
+                    all(&mut one.steps);
+                }
+            }
+        }
+        self
+    }
+}
+
 /// A value that a step of another one takes, as `canoa_host::Operand` has it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ForeignValue {
@@ -1061,6 +1098,17 @@ impl Values<'_> {
         } else {
             "."
         };
+        // `main.` of Kotlin, for an imported `val main`: a package has no import there.
+        let import = imports.iter().any(|(_, _, local)| *local == first);
+        if self.target == Language::Kotlin && import && !alone && !upper(&path[0]) {
+            let own = native_name(&imports, self.target, first);
+            return Ok(own.map(|(modules, name)| Native {
+                ty: (modules, String::new()),
+                arguments: Vec::new(),
+                value: false,
+                steps: [vec![name], after(1)].concat(),
+            }));
+        }
         let (end, value) = match path.iter().position(upper) {
             Some(at) => {
                 let inside = path[at + 1..].iter();

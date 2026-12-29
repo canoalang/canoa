@@ -56,7 +56,7 @@ pub use write::{Manifest, WritePlan, fnv1a64, plan_writes};
 // spec gap: `canoa_conformance` and `canoa_host` may not depend on `canoa_check` or `canoa_ir`
 // (architecture, section 4.1), yet they name these types of a `Request` and of a write plan.
 pub use canoa_check::FactsMode;
-pub use canoa_ir::{EmitOptions, OutputFile, RuntimeNeeds, is_header_line};
+pub use canoa_ir::{EmitOptions, OutputFile, RuntimeNeeds, is_header_line, relative_specifier};
 
 // Pure emitter helpers used by the build service without crossing its dependency border.
 pub use canoa_emit_ts::{javascript, source_map};
