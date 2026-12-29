@@ -973,6 +973,8 @@ rust-version = "1.98"
 publish = false
 ```
 
+`.cargo/config.toml` sets `RUST_MIN_STACK` to 64 MiB for `rustc`: the cases are one crate, and its debug information overflows the default stack of the compiler.
+
 `src/main.rs` starts with `#![forbid(unsafe_code)]` (section 6.3). Both variants build with `RUSTFLAGS="-D warnings"`: `cargo +1.98 build` and `cargo +stable build` (TEST3, TGT3). The runtime of the project holds every part (section 6.3). So from M5, when the parts `task` and `http` exist, the runner writes the `[dependencies]` table of `../targets/rust.md`, section 2.4, with its four lines and the feature `net` of tokio [M5]. The project of one case has the same table.
 
 **Swift**, `Package.swift` of the native project:

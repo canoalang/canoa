@@ -222,6 +222,7 @@ pub fn project(target: Target, cases: &[&Printed]) -> Result<Vec<OutputFile>, St
         ],
         Target::Rust => vec![
             file("Cargo.toml", CARGO_TOML.to_string()),
+            file(".cargo/config.toml", CARGO_CONFIG.to_string()),
             file("src/main.rs", rust_entry(&starts)),
             file("src/canoa/cn_root.rs", rust_root(&starts)),
         ],
@@ -388,6 +389,8 @@ const PACKAGE_JSON: &str = r#"{
 }
 "#;
 
+/// All cases are one crate, and the default stack of `rustc` is too small for the debug information of it.
+const CARGO_CONFIG: &str = "[env]\nRUST_MIN_STACK = \"67108864\"\n";
 const CARGO_TOML: &str = r#"[package]
 name = "canoa-conformance"
 version = "0.0.0"
@@ -1585,6 +1588,7 @@ mod tests {
         check(
             Target::Rust,
             expect![[r#"
+                .cargo/config.toml
                 Cargo.toml
                 src/canoa/c0001/cn_root.rs
                 src/canoa/c0001/main.cn.rs
