@@ -1,0 +1,8 @@
+// The backend `api` starts here.
+
+import { total, where } from "./orders"
+
+export async fn main() {
+  print(`api runs in ${where()}`)
+  print(`${await total([10, 20])}`)
+}

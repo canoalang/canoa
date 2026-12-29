@@ -513,16 +513,18 @@ pub(crate) fn parse(args: Vec<OsString>) -> Result<Option<Args>, lexopt::Error> 
         }
         _ => {}
     }
-    if let Command::Build {
-        target: None,
-        out_dir: Some(_),
-        ..
-    }
-    | Command::Watch {
-        target: None,
-        out_dir: Some(_),
-        ..
-    } = command
+    // A backend has one target, so `--backend` names the target too.
+    if backend.is_none()
+        && let Command::Build {
+            target: None,
+            out_dir: Some(_),
+            ..
+        }
+        | Command::Watch {
+            target: None,
+            out_dir: Some(_),
+            ..
+        } = command
     {
         return Err("`--out-dir` needs `--target`: it replaces the `out` of one target".into());
     }

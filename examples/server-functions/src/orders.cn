@@ -1,0 +1,34 @@
+// Server functions of the backend `api`, which is the `defaultBackend` of `canoa.json`.
+
+import { charge } from "./billing/charge"
+
+// Only the body of a server function uses these, so the other programs do not get them.
+const secret = "s3cret-key"
+
+fn tax(total: int): int {
+  return total.div(10)
+}
+
+export server async fn total(prices: int[]): int {
+  let sum = 0
+  for (const price of prices) {
+    sum += price
+  }
+  print(`total signed with ${secret}`)
+  return sum + tax(sum)
+}
+
+/// `charge` lives on the backend `billing`: here the call leaves the program.
+export server async fn buy(prices: int[]): int {
+  return await charge(await total(prices))
+}
+
+#if (server(api)) {
+  export fn where(): string {
+    return "the backend api"
+  }
+} #else {
+  export fn where(): string {
+    return "another program"
+  }
+}

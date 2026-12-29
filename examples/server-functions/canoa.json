@@ -1,0 +1,26 @@
+{
+  "name": "shop",
+  "src": "src",
+  "main": "main.cn",
+  "targets": {
+    "ts": { "platform": "node", "out": "out/client" }
+  },
+  "backends": {
+    "api": {
+      "target": "rust",
+      "transport": "shop/bus",
+      "main": "api.cn",
+      "out": "out/api"
+    },
+    "billing": {
+      "target": "ts",
+      "platform": "node",
+      "transport": "shop/bus",
+      "main": "billing/main.cn",
+      "out": "out/billing",
+      "include": ["src/billing/**"],
+      "options": { "url": "http://billing.internal" }
+    }
+  },
+  "defaultBackend": "api"
+}

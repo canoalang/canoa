@@ -1,0 +1,22 @@
+// A transport without a network, to see what Canoa does with a server function. A real one, such as
+// `remo/rpc`, makes a route in `expose` and sends a request in `invoke`.
+
+export type Place = { backend: string, module: string, name: string, options: Map<string, string> }
+
+/// Canoa calls this in the backend of a function, once for each function, before `main` runs.
+export fn expose<I, O>(at: Place, run: async (input: I) => O) {
+  print(`expose  ${at.backend}  ${at.module}  ${at.name}`)
+}
+
+/// Canoa puts this in the place of a call in every other program.
+export async fn invoke<I, O>(at: Place, input: I): O {
+  const url = at.options.get("url") ?? "(this server)"
+  trap(`invoke  ${at.backend}  ${at.module}  ${at.name}  at ${url}: this transport has no network`)
+}
+
+/// Canoa puts this in the place of a call inside the backend of the function. A transport can leave it out:
+/// the call is then a plain call.
+export async fn local<I, O>(at: Place, run: async (input: I) => O, input: I): O {
+  print(`local   ${at.backend}  ${at.module}  ${at.name}`)
+  return await run(input)
+}

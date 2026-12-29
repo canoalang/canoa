@@ -1,0 +1,8 @@
+// The program of `targets` starts here: it holds no body of a server function.
+
+import { total, where } from "./orders"
+
+export async fn main() {
+  print(`the client runs in ${where()}`)
+  print(`${await total([10, 20])}`)
+}

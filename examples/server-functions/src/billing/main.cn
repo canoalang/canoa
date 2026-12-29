@@ -1,0 +1,9 @@
+// The backend `billing` starts here.
+
+import { where } from "../orders"
+import { charge } from "./charge"
+
+export async fn main() {
+  print(`billing runs in ${where()}`)
+  print(`${await charge(7)}`)
+}

@@ -1,0 +1,6 @@
+// `canoa.json` gives every file of this folder to the backend `billing`.
+
+export server async fn charge(amount: int): int {
+  print(`charge ${amount}`)
+  return amount
+}

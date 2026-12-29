@@ -779,17 +779,30 @@ fn entry(
     if exposes.is_empty() && own.is_none() {
         return;
     }
-    let root = tree.tree.root();
-    let main = children(tree, root).into_iter().find_map(|id| {
-        let decl = FnDecl::cast(SyntaxRef { text, parse: tree, id })?;
-        (decl.name() == Some("main")).then(|| decl.body()).flatten()
-    });
-    let Some(body) = main else {
+    // `main` stands at the top of the module, or in an `#if` there: a module can hold one per target.
+    let mut mains = Vec::new();
+    let mut pending = vec![tree.tree.root()];
+    while let Some(id) = pending.pop() {
+        for child in children(tree, id) {
+            match tree.tree.node(child).kind {
+                K::IfDirective | K::DirectiveBody => pending.push(child),
+                K::FnDecl => {
+                    let decl = FnDecl::cast(SyntaxRef { text, parse: tree, id: child });
+                    let body = decl.filter(|decl| decl.name() == Some("main")).and_then(|decl| decl.body());
+                    mains.extend(body.map(|body| body.syntax().span().start + 1));
+                }
+                _ => {}
+            }
+        }
+    }
+    if mains.is_empty() {
         let message = "The entry module of a backend has `export fn main()`: the server functions are exposed before it runs.";
         error(errors, "backend-without-main", Span::new(0, 0), message);
         return;
-    };
-    inserts.push((body.syntax().span().start + 1, " canoaExposeAll();".into()));
+    }
+    for at in mains {
+        inserts.push((at, " canoaExposeAll();".into()));
+    }
     tail.push_str("fn canoaExposeAll() {\n");
     for (_, function) in exposes {
         tail.push_str(&format!("  {function}()\n"));
