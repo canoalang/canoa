@@ -58,7 +58,7 @@ A proposed `canoa.json`:
 - `backends` names each backend. A name is an identifier. Each backend is one build unit, with one runtime copy (PRJ4, TGT6).
 - `target` is a target of the language. `out` is the folder of the generated sources. A crate that the user owns includes the folder, as the Cargo hook of PRJ2 does today; Canoa never owns or edits a manifest (G7).
 - `main` is the entry module of the backend, as the key `main` of PRJ1 is for the package. A backend is a program.
-- `transport` names a module in the way an import names it. The package of the module stands in `dependencies`.
+- `transport` names a module in the way an import names it. The package of the module stands in the `dependencies` of the package that names it.
 - `include` lists path patterns, relative to the file as every path of PRJ1. A `server fn` in a file that a pattern matches lives on this backend.
 - `options` holds texts for the module of `transport`. The compiler passes them on and gives them no meaning. [Section 5](#5-what-remo-does-with-it) says how Remo reads `url`.
 - `defaultBackend` is the backend of a `server fn` that no pattern and no name places.
@@ -110,7 +110,29 @@ The most specific rule wins:
 2. A pattern of `include` that matches the file. A file that the patterns of two backends match is an error.
 3. `defaultBackend`.
 
-A `server fn` with no backend after these three is an error. So is a name that `backends` does not hold. The backends, their names and their patterns come from the `canoa.json` of the root package of the build; a pattern can name a folder of a dependency by its path, such as `../shared/src/**`.
+The patterns and `defaultBackend` place the files of the root package. The errors of this section are in the table at its end.
+
+**A library declares what it needs, and the root gives it.** A package that others use and that holds a `server fn` lists the backends of its functions in its own `canoa.json`, with `target` and `transport` only:
+
+```jsonc
+// packages/payments/canoa.json
+"backends": { "billing": { "target": "rust", "transport": "remo/rpc" } }
+```
+
+`canoa check` can then check the library alone, and it needs nothing else. The rules:
+
+- A `server fn` of a library writes the name of its backend, `server(billing) fn`. A library has no patterns and no default.
+- In a package that is checked alone, and in a dependency, a backend holds `target` and `transport` only. `out`, `main`, `include`, `options` and `defaultBackend` are keys of the root package of an application.
+- The library lists the package of its transport in its own `dependencies` (PRJ4), and the target of its backend in its `targets`. Every package that is compiled into the build unit of a backend lists the target of that backend.
+- The root package of a build has a backend with the same name, the same target and the same module of `transport`.
+
+| Error | Diagnostic (name only) |
+| --- | --- |
+| A `server fn` that no name, no pattern and no default places. | `server function without a backend` |
+| A name, in a declaration or in a condition, that `backends` does not hold. | `unknown backend` |
+| A file that the patterns of two backends match. | `file in two backends` |
+| A `server fn` of a library without a name. | `server function of a library without a backend name` |
+| A backend of a dependency that the root package does not have, or has with another target or transport. | `backend of a dependency not provided` |
 
 ## 3. The contract of `transport`
 
@@ -124,7 +146,7 @@ export type Place = { backend: string, module: string, name: string, options: Ma
 export enum ErrorKind {
   Unreachable, Timeout, BadInput, Unauthorized, Forbidden, NotFound, Conflict, TooMany, Failed,
 }
-export type ServerError = { kind: ErrorKind, status: int, message: string, path: string = "" }
+export type ServerError = { kind: ErrorKind, code: string = "", status: int, message: string, path: string = "" }
 
 /// On the backend of the function, once, before `main`.
 export fn expose<I extends Json, T extends Json>(
@@ -177,7 +199,7 @@ For every `server fn` the compiler checks the calls of `expose` and of `local` i
 | Check | Diagnostic (name only) |
 | --- | --- |
 | The module of `transport` exists and its package is a dependency. | `transport module not found` |
-| It exports a function `expose` for the target of the backend, and a function `invoke` for the target of every other build unit. Each can stand under `#if`. | `transport module without expose`, `transport module without invoke` |
+| The module exports a function `expose` for the target of the backend, and a function `invoke` for the target of every other build unit. Each can stand under `#if`. | `transport module without expose`, `transport module without invoke` |
 | None of the three is a `server` function. `invoke` and `local` are `async`, and `expose` is not. The first parameter of each accepts the record of section 3.1. This is checked once for the module, not for each function of the user. | `transport function has a wrong form` |
 | The calls of section 3.1 pass the type check. | `server function does not fit its transport` |
 
@@ -199,11 +221,26 @@ These rules hold for every module of `transport`, because they follow from the t
 
 **Module state.** Each build unit has its own copy of the state of a module, as today. A body uses the copy of its backend: a pool of database connections at the top of a module is right. Nothing is shared between a page and a backend, or between two backends.
 
-**A condition on the backend.** Two backends on one target compile the same modules, so code of `billing` that stands outside of a `server fn` needs a condition. `#if` has the target, the platform and `debug` today (SYN13). A form such as `#if (backend == billing)` is to design.
+**A condition on the backend.** Two backends on one target compile the same modules, so code of `billing` that stands outside of a `server fn` needs a condition. `#if` has the target, the platform and `debug` today (SYN13). It gets two forms, with the spelling of the modifier:
+
+<!-- sample: proposed -->
+```canoa-proposed
+#if (server(billing)) {
+  let gateway = Gateway.connect()   // only in the build of billing
+}
+
+#if (server) {
+  // every backend; never the page or a native application
+}
+```
+
+The name alone, `#if (billing)`, is shorter, but a backend can have the name of a target or of a platform. The code of a branch of `server(name)` is checked for the target of its backend, as a body is, and a branch of `server` for the target of every backend.
+
+In a test program both conditions are true for every backend of its target, so two such branches cannot declare one name. `server` is false in the Vite environment `server` (PRJ1, `serverPlatform`): that is the page, rendered on a server, and not a backend.
 
 **Visibility.** A `server fn` can be private, `export` or `public` (MOD2). Visibility says who may call it in the source. What it means for a caller outside of the source is a rule of the module of `transport`.
 
-**The word.** `server` stands after the visibility and before `async`. The order of the grammar today is: attributes and marks, the visibility, `extern`, `async`. It is a word only in this place: a module, a folder or a variable can keep the name `server`.
+**The word.** `server` stands after the visibility and before `async`. The order of the grammar today is: attributes and marks, the visibility, `extern`, `async`. It is a word only in this place and in a condition of `#if`: a module, a folder or a variable can keep the name `server`.
 
 Everything else is a rule of the module of `transport`, and the type check of section 3.2 enforces it: which types can cross, what a failure is, what a caller must send.
 
@@ -258,9 +295,11 @@ A call of a `server fn` can fail in ways that a local call cannot: no answer com
 - When no answer came, on every transport, `status` is 0 and the kind is `Unreachable` or `Timeout`.
 - `path` is the place of the first wrong field of the input, as in the typed endpoint. It is not the path of a route.
 
-A caller reads `kind`. Then a change of the transport changes no caller. An enum of the user in the place of `ServerError`, for the errors of an application, is for later: it needs another type for `invoke`.
+A caller reads `kind`. Then a change of the transport changes no caller.
 
-**The same inside the backend.** The owner asked that everything that works over HTTP works the same in a call inside one backend. That is the reason for `local`. Remo runs the function there under the rules of a route: `abort(401, "sign in first")` in a body is `.Err` with the kind `Unauthorized` for a caller in the same backend, as it is for the page. `abort` of Remo is a trap that ends the handler, and the Rust runtime of Remo stops it at the handler today. `local` stops an `abort` of the function and gives `.Err` with its status. Any other trap goes on to the handler, as today. This needs a new native function in the Rust runtime of Remo, and it holds on Rust only, which is the one target of a backend of Remo (section 9). It is a wider use of the boundary of ERR3 than Remo has today: a library function stops an `abort` in the middle of a task. The request is the one of the caller, so `currentContext` gives the same user. The input is not written as JSON and read again. The rule of the owner says that the middleware of the route runs too; its cost is to measure.
+**The errors of an application** use the field `code`, a text that the body chooses: `.Err({ kind: .Conflict, code: "card-declined", status: 409, message: "The card was declined." })`. The caller matches on `kind` and, where it must, compares `code`. An enum of the user in the place of `ServerError` would need another type for `invoke`; it waits for a case that `code` cannot serve. Remo sends a returned `.Err` whole, as JSON, with its `status` as the status of the answer, and the caller gets the value that the body returned. `local` gives the same value. Only an answer without such a value, as after `abort`, gets its `kind` from the status.
+
+**The same inside the backend.** The owner asked that everything that works over HTTP works the same in a call inside one backend. That is the reason for `local`. Remo runs the function there under the rules of a route: `abort(401, "sign in first")` in a body is `.Err` with the kind `Unauthorized` for a caller in the same backend, as it is for the page. `abort` of Remo is a trap that ends the handler, and the Rust runtime of Remo stops it at the handler today. `local` stops an `abort` of the function and gives `.Err` with its status. Any other trap goes on to the handler, as today. This needs a new native function in the Rust runtime of Remo, and it holds on Rust only, which is the one target of a backend of Remo (section 9). It is a wider use of the boundary of ERR3 than Remo has today: a library function stops an `abort` in the middle of a task. The request is the one of the caller, so `currentContext` gives the same user. The input is not written as JSON and read again. The middleware does not run a second time: it ran once for the request of the caller, and a second run would count a rate limit twice, write two lines of the log and check the user again. The body sees the context and the user of the request, as over the wire. One difference stays: middleware that stands on the path of the function alone, such as a check of the user for `/api/*`, does not run for a caller in the backend. So a check that must hold for every caller stands in the body, as section 5 asks for every `server fn`. Outside of a request, in `main` or in a spawned task, `currentContext` is `null`, as in any code there.
 
 **The form that was not chosen: a plain result.** `invoke<I, O>(at, input): O`, for `server async fn createOrder(items: Item[]): Order`, called as `await createOrder(items)`. `invoke` has no value for a failure, so it ends with `trap(message)`. That needs no change of ERR2: the kind for `trap(message)` exists. The costs:
 
@@ -291,6 +330,8 @@ The typed endpoint stays, for a path with parameters, a method other than `POST`
 
 ### 8.1 The costs of this form
 
+- **Three meanings of `server` near each other.** The modifier and the condition mean a backend. The Vite environment `server` and `serverPlatform` mean the page that is rendered on a server.
+- **`local` is not required.** A simple transport, such as the one of the tests or a queue, would only pass the call on. So the rule inside a backend is a promise of each transport, and Remo makes it.
 - **Three names are a fixed convention.** Every module of `transport` exports `expose` and `invoke`, and perhaps `local`, with this order of parameters. A fourth need, such as a call when the backend stops, would be a change for all of them.
 - **The word `server` is narrow.** The mechanism also fits a queue or a worker: a transport can put the call on a queue. `server fn` reads oddly there. The word stays, because the first use and the wish of the owner is a server.
 - **A wrong option is found at run time**, not by the compiler (section 5).
@@ -326,13 +367,13 @@ These are needs of Remo, not of the language, so adoption does not wait for them
 | Decision | Change |
 | --- | --- |
 | PRJ1 | The keys `backends` (with `target`, `transport`, `main`, `out`, `include`, `options`) and `defaultBackend`. An unknown key is an error today, and `out` exists only in a target. |
-| PRJ4 | One package gives several build units, and a backend has a target that `targets` need not list. Today each package of a build unit lists every target of the root. The module of `transport` is used by modules that do not import it. |
+| PRJ4 | One package gives several build units, and a backend has a target that `targets` need not list. Today each package of a build unit lists every target of the root. The module of `transport` is used by modules that do not import it. A dependency can declare backends, and the root package provides them. A package that is compiled into the build unit of a backend lists the target of that backend. |
 | MOD3 | The start function of a backend calls `expose` before `main`. |
 | MOD4 | Which bodies a test program keeps (section 3.1). |
 | TOOL5 | `canoa build`, `canoa run` and `canoa check` choose a build unit, or take all. |
 | PRJ2 | The Cargo hook of a backend names its backend and finds the `canoa.json` above its crate. |
 | The grammar of a function (`spec/language/grammar.md`) | The word `server`, with an optional name in parentheses, and its place in the order. |
-| `#if` (SYN13) and the checker | A condition on the backend. The body of a `server fn` is checked for the target of its backend only. |
+| `#if` (SYN13), its grammar and the checker | The conditions `server` and `server(name)`: a condition is a name or a group today, and the names are a closed list. A configuration of the checker gets a backend. The body of a `server fn` and a branch of `server(name)` are checked for the target of their backend only, and a branch of `server` for the target of every backend. |
 
 STD4 does not change: section 9. ERR2 does not change: section 6.
 
@@ -376,24 +417,23 @@ The note recommended the rest, and the owner accepted it for the proposal:
 | --- | --- |
 | The names | Section 8.2. |
 | The form of the error type and the function `local` | Sections 3 and 6. |
+| The errors of an application | The field `code` now; an enum of the user later (section 6). |
+| The middleware in `local` | It does not run a second time (section 6). |
+| The condition on the backend | `#if (server(billing))` and `#if (server)` (section 4). |
+| `local` | Not required (section 3.1). |
+| A library with a `server fn` | It declares its backends, and the root provides them (section 2.3). |
 | A backend without `main` | Outside of the first version. A backend is a program. |
 | The address | In `canoa.json`, under the neutral key `options` (section 5). |
 | A page and a backend of another origin | The first version refuses it (section 5). |
 | Two versions in the air | Nothing in the compiler now. Remo answers 400 or 404 with a clear message. Later a build can write a list of the functions with their types, and a tool can compare two releases. |
 | Streaming and files | Outside of this note. With a WebSocket transport in view, a note of their own. |
 
-Still open:
-
-1. An enum of the user as the error type (section 6).
-2. The cost of the middleware of a route in `local` (section 6).
-3. The form of the condition on the backend (section 4).
-4. Whether `local` should be required, so that every transport gives the same rule inside and outside.
-5. `canoa check` of a library package that holds a `server fn`: the backends are in the root package, so the library alone has none (PRJ4).
+Still open: nothing that the owner must decide before a schedule. The costs of section 8.1 stay.
 
 ## 13. Tests and graduation
 
 - **The language**, on the four targets, with a module of `transport` that needs no network. A build without the body is another program, so the test has two: in the calling program `invoke` prints its first argument and the JSON text of the input; in the home program `expose` prints its first argument and calls the function with an input that it reads from the same text. The lines of the two programs must agree, on every pair of targets.
-- Error cases for each row of sections 3.2 and 4, and one module with `local` and one without.
+- Error cases for each row of sections 3.2 and 4, one module with `local` and one without, and a library that declares a backend, checked alone and in a root that provides it and in one that does not.
 - A check that a build without the body holds no text of it: a unique string in a `server fn` is absent from the output for the browser.
 - **Remo:** one page, two backends and a caller on each target that Remo has then, with the contract test of `examples/` as the model; the same `abort` seen from the page and from the same backend; the same calls over two transports.
 - Graduation: the CRM (`canoa-specs/canoa-crm`) ported to server functions, with fewer lines than with the typed endpoint and the same tests green. The line counts are to measure.
