@@ -506,7 +506,9 @@ impl<'a> Builder<'a> {
         // `abstract` and `declare` before the word of the declaration are no names (row `ts-modifier`). A variant
         // has no such word: `abstract(n: int)` and `abstract = 1` are names.
         // The words before `fn` are no names: `server(api) async fn f` (proposal B-06).
-        let fn_kw = self.token(node, K::FnKw).or_else(|| self.token(node, K::FunctionKw));
+        let fn_kw = self
+            .token(node, K::FnKw)
+            .or_else(|| self.token(node, K::FunctionKw));
         let word = (self.syn.elems(node).into_iter())
             .find(|el| match el {
                 El::Token(t) if fn_kw.is_some_and(|fn_kw| *t < fn_kw) => false,
@@ -2844,7 +2846,9 @@ impl<'a> Builder<'a> {
                     name = inner;
                 }
                 self.kind(name) == K::NameExpr
-                    && self.token(name, K::Ident).is_some_and(|t| self.syn.tok_text(t) == "server")
+                    && self
+                        .token(name, K::Ident)
+                        .is_some_and(|t| self.syn.tok_text(t) == "server")
             });
         let [then, otherwise] = branches;
         let branches = [then, if server { Vec::new() } else { otherwise }];
@@ -4284,6 +4288,17 @@ mod tests {
         let parsed = canoa_syntax::parse(source);
         assert!(parsed.errors.is_empty(), "{source}: {:?}", parsed.errors);
         build(FileId(10), source, &parsed)
+    }
+
+    #[test]
+    fn a_server_function_is_a_function_where_no_unit_is_chosen() {
+        let hir = initializer(
+            "export server(api) async fn total(): int { return 1 }\n#if (server(api)) { fn here(): int { return 1 } } #else { fn here(): int { return 0 } }\n#if (!server) { fn away() {} }",
+        );
+        assert_eq!(hir.diagnostics, []);
+        let names: Vec<_> = hir.summary.decls.iter().map(|decl| &*decl.name).collect();
+        // The `#else` of `#if (server)` is in no build, so it declares nothing.
+        assert_eq!(names, ["total", "here", "away"]);
     }
 
     #[test]

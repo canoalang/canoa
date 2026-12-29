@@ -726,10 +726,10 @@ mod tests {
             args("check --help"),
         ];
         expect![[r#"
-            Args { command: Check, json: false, timings: false, ownership: true, facts: Inferred, compile: false, copies: None }
-            Args { command: Check, json: true, timings: true, ownership: true, facts: Inferred, compile: false, copies: None }
-            Args { command: Build { target: Some(Rust), out_dir: Some("gen"), debug: false }, json: false, timings: false, ownership: true, facts: Inferred, compile: false, copies: None }
-            Args { command: Build { target: Some(Kotlin), out_dir: None, debug: true }, json: false, timings: false, ownership: true, facts: Inferred, compile: false, copies: None }
+            Args { command: Check, json: false, timings: false, ownership: true, facts: Inferred, compile: false, copies: None, backend: None }
+            Args { command: Check, json: true, timings: true, ownership: true, facts: Inferred, compile: false, copies: None, backend: None }
+            Args { command: Build { target: Some(Rust), out_dir: Some("gen"), debug: false }, json: false, timings: false, ownership: true, facts: Inferred, compile: false, copies: None, backend: None }
+            Args { command: Build { target: Some(Kotlin), out_dir: None, debug: true }, json: false, timings: false, ownership: true, facts: Inferred, compile: false, copies: None, backend: None }
             help"#]]
         .assert_eq(&out.join("\n"));
     }

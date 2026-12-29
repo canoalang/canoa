@@ -1527,6 +1527,6 @@ Verification · docs
 
 - [x] Provide the form, the rules with their diagnostics, the handling of failures, the difference from B-03 and the open questions for the owner.
 
-Progress · On 2026-12-28 the proposal is `spec/proposals/B-06-server-functions.md`. The owner asked for it, saw three forms and chose the one of the note on that day: the language knows where a function lives, and a library such as Remo makes the endpoint and the call. The owner then chose a `Result` for failures, one error type for every transport and the same rules for a call inside a backend, and accepted the names and the other recommendations of the note. It is a proposal for after 0.1: it changes no rule of 0.1, and the owner decides on it.
+Progress · On 2026-12-28 the proposal is `spec/proposals/B-06-server-functions.md`. The owner asked for it, saw three forms and chose the one of the note on that day: the language knows where a function lives, and a library such as Remo makes the endpoint and the call. The owner then chose a `Result` for failures, one error type for every transport and the same rules for a call inside a backend, and accepted the names and the other recommendations of the note. It is a proposal for after 0.1: it changes no rule of 0.1, and the owner decides on it. On the same day the owner asked for a first implementation, to try the form in practice: section 14 of the note says what it holds and what it does not hold yet.
 
 Verification · docs

@@ -252,7 +252,10 @@ impl Workspace {
             let file = self.id(&path);
             self.set_placed(file, &path, text);
         }
-        self.place_errors = errors.into_iter().map(|(path, error)| (self.id(&path), error)).collect();
+        self.place_errors = errors
+            .into_iter()
+            .map(|(path, error)| (self.id(&path), error))
+            .collect();
     }
 
     /// A source file whose bytes are not UTF-8: `prefix` is the valid text before the first bad byte.
@@ -1228,6 +1231,82 @@ mod tests {
             canoa.json CN5104: The entry module `src/util.cn` has no `export fn main()`. Add one, or remove `"main"` from `canoa.json` to build a library.
         "#]]
         .assert_eq(&show(&snapshot));
+    }
+
+    #[test]
+    fn a_side_places_the_server_functions() {
+        use crate::place::Side;
+        let config = r#"{ "name": "shop", "main": "main.cn", "targets": { "ts": { "platform": "node" } },
+            "backends": { "api": { "target": "rust", "transport": "shop/bus", "main": "api.cn" } },
+            "defaultBackend": "api" }"#;
+        let files = [
+            (
+                "src/bus.cn",
+                "export fn expose<I, O>(at: int, run: async (input: I) => O) {}\nexport async fn invoke<I, O>(at: int, input: I): O {\n  trap(\"none\")\n}\n",
+            ),
+            (
+                "src/orders.cn",
+                "export server async fn total(a: int): int {\n  return a + 41\n}\n",
+            ),
+            ("src/api.cn", "export async fn main() {}\n"),
+            ("src/main.cn", "export async fn main() {}\n"),
+        ];
+        for (side, kept, entry) in [
+            (Side::Whole, true, false),
+            (Side::Callers, false, false),
+            (Side::Backend("api".into()), true, true),
+        ] {
+            let mut workspace = Workspace::new(1);
+            workspace.set_side(side.clone());
+            workspace.set_text("canoa.json", config.into());
+            for (path, text) in files {
+                workspace.set_text(path, text.into());
+            }
+            let snapshot = workspace.snapshot();
+            let text = |path: &str| snapshot.text(snapshot.file(path).expect("a file"));
+            assert_eq!(snapshot.project_diagnostics(), [], "{side:?}");
+            assert_eq!(text("src/orders.cn").contains("a + 41"), kept, "{side:?}");
+            assert_eq!(
+                text("src/orders.cn").contains("canoaInvoke0("),
+                !kept,
+                "{side:?}"
+            );
+            assert_eq!(
+                text("src/api.cn").contains("canoaExposeAll();"),
+                entry,
+                "{side:?}"
+            );
+            assert_eq!(snapshot.project_diagnostics(), [], "{side:?}");
+            // A change of one file places it again.
+            workspace.set_text(
+                "src/orders.cn",
+                "export fn plain(): int {\n  return 2\n}\n".into(),
+            );
+            let snapshot = workspace.snapshot();
+            let file = snapshot.file("src/orders.cn").expect("a file");
+            assert!(snapshot.text(file).contains("return 2"), "{side:?}");
+            assert_eq!(
+                snapshot
+                    .text(snapshot.file("src/api.cn").expect("a file"))
+                    .contains("canoaExposeAll"),
+                false
+            );
+        }
+    }
+
+    #[test]
+    fn a_server_function_without_a_backend_is_an_error_of_a_build() {
+        let mut workspace = Workspace::new(1);
+        workspace.set_side(crate::place::Side::Callers);
+        workspace.set_text("canoa.json", r#"{ "targets": { "rust": {} } }"#.into());
+        let source = "server async fn f(): int {\n  return 1\n}\n";
+        let file = workspace.set_text("src/a.cn", source.into());
+        let snapshot = workspace.snapshot();
+        let errors = snapshot.project_diagnostics();
+        assert_eq!(errors.len(), 1);
+        assert_eq!((errors[0].0, errors[0].1.code), (file, Code(5114)));
+        // The file stays as it is, so that the line of the error is the line of the source.
+        assert_eq!(&*snapshot.text(file), source);
     }
 
     #[test]

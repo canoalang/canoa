@@ -322,7 +322,12 @@ fn read_backend(text: &str, entry: &Entry, errors: &mut Vec<Diagnostic>) -> Opti
                 if let Some(name) = string(key, errors) {
                     target = target_by_name(name);
                     if target.is_none() {
-                        errors.push(value_error(&key.value, "target", "one of `ts`, `rust`, `swift`, `kotlin`", true));
+                        errors.push(value_error(
+                            &key.value,
+                            "target",
+                            "one of `ts`, `rust`, `swift`, `kotlin`",
+                            true,
+                        ));
                     }
                 }
             }
@@ -339,7 +344,12 @@ fn read_backend(text: &str, entry: &Entry, errors: &mut Vec<Diagnostic>) -> Opti
                             }
                         }
                     }
-                    Err(_) => errors.push(value_error(&key.value, "include", "an array of path patterns", false)),
+                    Err(_) => errors.push(value_error(
+                        &key.value,
+                        "include",
+                        "an array of path patterns",
+                        false,
+                    )),
                 }
             }
             "options" => {
@@ -350,7 +360,12 @@ fn read_backend(text: &str, entry: &Entry, errors: &mut Vec<Diagnostic>) -> Opti
                         }
                     }
                 } else {
-                    errors.push(value_error(&key.value, "options", "an object of strings", false));
+                    errors.push(value_error(
+                        &key.value,
+                        "options",
+                        "an object of strings",
+                        false,
+                    ));
                 }
             }
             _ => {}
@@ -358,13 +373,23 @@ fn read_backend(text: &str, entry: &Entry, errors: &mut Vec<Diagnostic>) -> Opti
     }
     let Some(transport) = transport else {
         if !entries.iter().any(|key| key.key == "transport") {
-            errors.push(missing_key(entry.key_span, &object, "transport", "a module, as an import names it"));
+            errors.push(missing_key(
+                entry.key_span,
+                &object,
+                "transport",
+                "a module, as an import names it",
+            ));
         }
         return None;
     };
     let Some(target) = target else {
         if !entries.iter().any(|key| key.key == "target") {
-            errors.push(missing_key(entry.key_span, &object, "target", "one of `ts`, `rust`, `swift`, `kotlin`"));
+            errors.push(missing_key(
+                entry.key_span,
+                &object,
+                "target",
+                "one of `ts`, `rust`, `swift`, `kotlin`",
+            ));
         }
         return None;
     };
@@ -858,6 +883,74 @@ mod tests {
     }
 
     #[test]
+    fn backends_read_with_their_target() {
+        let text = r#"{
+            "targets": { "ts": { "platform": "browser" } },
+            "backends": {
+                "web": { "target": "rust", "transport": "remo/rpc", "main": "server.cn", "out": "gen/web" },
+                "billing": {
+                    "target": "ts", "platform": "node", "transport": "remo/rpc",
+                    "include": ["src/billing/**"], "options": { "url": "env:BILLING" }
+                }
+            },
+            "defaultBackend": "web"
+        }"#;
+        let file = read_project(text, &[]);
+        assert!(file.diagnostics.is_empty(), "{:?}", file.diagnostics);
+        assert_eq!(file.default_backend.as_deref(), Some("web"));
+        let [web, billing] = &file.backends[..] else {
+            panic!("two backends")
+        };
+        assert_eq!(
+            (&*web.name, web.target.target, &*web.transport),
+            ("web", Target::Rust, "remo/rpc")
+        );
+        assert_eq!(web.target.out.as_deref(), Some("gen/web"));
+        assert_eq!(
+            web.main.as_ref().map(|main| &*main.0),
+            Some("src/server.cn")
+        );
+        assert_eq!(billing.target.platforms, [Platform::Node]);
+        assert_eq!(billing.include, ["src/billing/**".into()]);
+        assert_eq!(billing.options, [("url".into(), "env:BILLING".into())]);
+    }
+
+    #[test]
+    fn a_backend_needs_a_target_and_a_transport() {
+        let errors = |text: &str| -> Vec<String> {
+            let file = read_project(text, &[]);
+            file.diagnostics
+                .iter()
+                .map(|error| error.message.clone())
+                .collect()
+        };
+        let targets = r#""targets": { "rust": {} }"#;
+        let missing = errors(&format!(
+            r#"{{ {targets}, "backends": {{ "web": {{ "target": "rust" }} }} }}"#
+        ));
+        assert!(
+            missing.len() == 1 && missing[0].contains("transport"),
+            "{missing:?}"
+        );
+        let missing = errors(&format!(
+            r#"{{ {targets}, "backends": {{ "web": {{ "transport": "a/b" }} }} }}"#
+        ));
+        assert!(
+            missing.len() == 1 && missing[0].contains("target"),
+            "{missing:?}"
+        );
+        let unknown = errors(&format!(r#"{{ {targets}, "defaultBackend": "api" }}"#));
+        assert!(
+            unknown.len() == 1 && unknown[0].contains("`api` is none"),
+            "{unknown:?}"
+        );
+        let extra = errors(&format!(
+            r#"{{ {targets}, "backends": {{ "web": {{ "target": "rust", "transport": "a/b", "port": "1" }} }} }}"#
+        ));
+        assert_eq!(extra.len(), 1, "{extra:?}");
+    }
+
+    #[test]
     fn unknown_keys_and_bad_values_are_errors() {
         check(
             r#"{
@@ -876,7 +969,7 @@ mod tests {
                 name "", source "src", main None
                 swift: out None, platforms [Ios, Macos, Linux, Windows, OtherSystem], package None
                 CN5004 at "1": `name` takes a string, and a number is given.
-                CN5003 at "\"sources\"": `canoa.json` has no key `sources`. Its keys are `name`, `src`, `main`, `dependencies`, `targets`.
+                CN5003 at "\"sources\"": `canoa.json` has no key `sources`. Its keys are `name`, `src`, `main`, `dependencies`, `targets`, `backends`, `defaultBackend`.
                 CN5006 at "\"../elsewhere\"": `src` must stay inside the package folder.
                 CN5004 at "\"web\"": `platform` takes one of `browser`, `node`, `bun`, `deno`, and `web` is given.
                 CN5004 at "\"browser\"": `serverPlatform` takes one of `node`, `bun`, `deno`, and `browser` is given.

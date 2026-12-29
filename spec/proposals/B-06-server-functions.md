@@ -437,3 +437,39 @@ Still open: nothing that the owner must decide before a schedule. The costs of s
 - A check that a build without the body holds no text of it: a unique string in a `server fn` is absent from the output for the browser.
 - **Remo:** one page, two backends and a caller on each target that Remo has then, with the contract test of `examples/` as the model; the same `abort` seen from the page and from the same backend; the same calls over two transports.
 - Graduation: the CRM (`canoa-specs/canoa-crm`) ported to server functions, with fewer lines than with the typed endpoint and the same tests green. The line counts are to measure.
+
+## 14. The first implementation
+
+The owner asked for an implementation on 2026-12-28, to try the form in practice. It is in the compiler, and it is a first step: the rules of sections 2 to 4 hold for a build, and the list below says what does not hold yet. No decision of [decisions/](../decisions/README.md) changed.
+
+**How it works.** A build has one unit: the targets of `targets`, or one backend.
+
+```sh
+canoa build                  # the programs of `targets`: no body of a server function
+canoa build --backend api    # the backend `api`: its target, its `main`, its `out`
+```
+
+`check`, `run` and `watch` take `--backend` too. For a unit, a pass reads the text of each module before the compiler does (`crates/canoa_project/src/place.rs`). It keeps or drops the body of each `server fn`, drops the imports and the private declarations that only dropped bodies use, and writes the calls of `expose`, `invoke` and `local` after the last line of the module. No line of the source moves, so a diagnostic names the line of the source. The parser reads `server` and `server(name)` before a function and in a condition, so the formatter keeps them. The editor, `canoa fmt`, `canoa fix` and `canoa test` choose no unit: there every body stays and every call is direct.
+
+**What is there.** The modifier, with and without a name. `backends` and `defaultBackend` in the root `canoa.json`, with `target`, `transport`, `main`, `out`, `include`, `options` and the keys of the target. The choice of the backend by name, by `include` and by `defaultBackend`. The three functions of the transport, with `local` optional. `#if (server)` and `#if (server(name))`, with `#else`. The value `at`, whose `module` is the name of the package, `/`, and the path of the module.
+
+**Examples that run.**
+
+- `examples/server-functions` in this repository: a client on TypeScript, the backend `api` on Rust and the backend `billing` on TypeScript, with a transport that has no network.
+- `examples/functions` and `examples/shop` in Remo, with `remo/rpc` over HTTP: a page in the browser calls a backend on Rust, and that backend calls a second one.
+
+**What is not there yet.**
+
+| Rule of this note | State |
+| --- | --- |
+| One diagnostic for each row of sections 2.3, 3.2 and 4 | Three codes: `server-function-form` (CN5113), `server-function-backend` (CN5114) and `backend-setup` (CN5115). The message says which rule. |
+| The form of `expose`, `invoke` and `local` is checked once (section 3.2) | The pass checks that the module has `expose` and `invoke`. The type checker finds the rest, and reports it at a line that the pass wrote, after the last line of the module. |
+| A body is checked for the target of its backend only (section 4) | True in a build. In the editor and in `canoa test` every body is read on every target of `targets`. |
+| `#if (server)` in a test program holds for the backends of its target | In the editor and in `canoa test` it holds on every target, and its `#else` is not read. |
+| `server` in a larger condition, as in `#if (server && debug)` | An error. Put one `#if` inside the other. |
+| A library declares its backends (section 2.3) | A `server(name) fn` of a library works when the root has the backend `name`. The key `backends` of a dependency is read and not compared with the root. |
+| One command builds every unit | Each unit is one command. |
+| The names that the pass writes | They start with `canoa`, as in `canoaInvoke0`. A module with a server function cannot declare such a name. |
+| The editor reports the errors of this note | Only a build does. |
+| `canoa watch --backend` | Written, and not tested. |
+| `local` in Remo (section 5) | `remo/rpc` has no `local`: a call inside the backend is a plain call, so an `abort` in it ends the handler that called. |

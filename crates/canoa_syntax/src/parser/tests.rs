@@ -419,6 +419,52 @@ fn attributes_and_marks() {
     );
 }
 
+// Proposal B-06: `server` is a word before a function and in a condition, and a name everywhere else.
+
+#[test]
+fn server_functions() {
+    check(
+        "export server(api) async fn f() {}\nserver async fn g() {}\n#if (server(api) && !server) {}\nconst server = 1\nserver(api)\nasync fn h() {}",
+        expect![[r#"
+            Root
+              FnDecl
+                `export` server `(` api `)` `async` `fn` f
+                ParamList `(` `)`
+                Block `{` `}`
+              FnDecl
+                server `async` `fn` g
+                ParamList `(` `)`
+                Block `{` `}`
+              IfDirective
+                `#if` `(`
+                BinaryExpr
+                  NameExpr server `(` api `)`
+                  `&&`
+                  PrefixExpr
+                    `!`
+                    NameExpr server
+                `)`
+                DirectiveBody `{` `}`
+              ConstDecl
+                `const`
+                BindPattern server
+                `=`
+                LiteralExpr `1`
+              ExprStmt
+                CallExpr
+                  NameExpr server
+                  ArgList
+                    `(`
+                    NameExpr api
+                    `)`
+              FnDecl
+                `async` `fn` h
+                ParamList `(` `)`
+                Block `{` `}`
+        "#]],
+    );
+}
+
 #[test]
 fn directives() {
     check(

@@ -1099,6 +1099,9 @@ Names that a target cannot hold (MOD5):
 | CN5110 | `dependency-target-missing` | error | P | here 7.12 (PRJ4) |
 | CN5111 | `two-output-roots` | error | H | cli-and-projects 5.6, 8.5, 14.1 (TGT6, CD-cli-36) |
 | CN5112 | `native-dependency-missing` | warning | H | cli-and-projects 5.6, 14.1 (TGT6, CD-cli-53) |
+| CN5113 | `server-function-form` | error | P | proposal B-06, section 4 |
+| CN5114 | `server-function-backend` | error | P | proposal B-06, section 2.3 |
+| CN5115 | `backend-setup` | error | P | proposal B-06, sections 2.1 and 3 |
 | CN5201 | `target-not-checked` | error | C | interop 12.1 (FFI11, TOOL5); here 7.12 |
 | CN5202 | `typescript-not-checked` | warning | B | interop 12.2 (FFI11); here 7.12 |
 | CN5203 | `typescript-version-unsupported` | warning | B, C | interop 12.1 (TOOL9); here 7.12 |
@@ -1303,7 +1306,7 @@ A code that leaves the table is listed here, with its last name, and is never gi
 
 ### 11.2 The count of rows
 
-The table of section 8 has 358 rows with a code. A row of the form "CN... to CN..." is not counted.
+The table of section 8 has 361 rows with a code. A row of the form "CN... to CN..." is not counted.
 
 | Range | Rows | Errors | Warnings | Hints | Blocks |
 | --- | --- | --- | --- | --- | --- |
@@ -1312,9 +1315,9 @@ The table of section 8 has 358 rows with a code. A row of the form "CN... to CN.
 | CN2xxx | 155 | 154 | 1 | 0 | names 18, types 35, modules 13, inference and operators 43, narrowing and `match` 9, generics 5, functions and flow 25, SYN14 own checker rows 7 |
 | CN3xxx | 14 | 10 | 3 | 1 | errors 10, warnings and hints 4 |
 | CN4xxx | 44 | 40 | 4 | 0 | `extern` and boundary 16, raw text 1, foreign imports 5, foreign values 7, `#if` 3, recorded API 2, target text 3, target names 7 |
-| CN5xxx | 21 | 18 | 3 | 0 | `canoa.json` 6, packages and output folders 12, targets 3 |
+| CN5xxx | 24 | 21 | 3 | 0 | `canoa.json` 6, packages and output folders 12, server functions 3, targets 3 |
 | CN9xxx | 8 | 0 | 8 | 0 | lints and layout 8 |
-| **All** | **358** | **338** | **19** | **1** | |
+| **All** | **361** | **341** | **19** | **1** | |
 
 The 19 warnings are CN2131, CN3101, CN3102, CN3104, CN4501, CN4502, CN4602, CN4603, CN5112, CN5202, CN5203 and CN9001 to CN9008. The hint is CN3103 (W3).
 

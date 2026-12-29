@@ -92,14 +92,24 @@ fn relative_import(from: &str, to: &str) -> String {
     let from: Vec<&str> = from.split('/').collect();
     let to: Vec<&str> = to.split('/').collect();
     let folder = &from[..from.len() - 1];
-    let same = folder.iter().zip(&to[..to.len() - 1]).take_while(|(a, b)| a == b).count();
-    let mut out = if folder.len() == same { "./".to_string() } else { "../".repeat(folder.len() - same) };
+    let same = folder
+        .iter()
+        .zip(&to[..to.len() - 1])
+        .take_while(|(a, b)| a == b)
+        .count();
+    let mut out = if folder.len() == same {
+        "./".to_string()
+    } else {
+        "../".repeat(folder.len() - same)
+    };
     out.push_str(&to[same..].join("/"));
     out
 }
 
 fn without_extension(path: &str) -> &str {
-    path.strip_suffix(".cn").or_else(|| path.strip_suffix(".canoa")).unwrap_or(path)
+    path.strip_suffix(".cn")
+        .or_else(|| path.strip_suffix(".canoa"))
+        .unwrap_or(path)
 }
 
 /// Places every source file of a project for one side. `raw` holds the texts as the files have
@@ -108,7 +118,10 @@ pub(crate) fn place_all(
     project: &crate::Project,
     side: &Side,
     raw: &std::collections::BTreeMap<Box<str>, std::sync::Arc<str>>,
-) -> (Vec<(Box<str>, std::sync::Arc<str>)>, Vec<(Box<str>, canoa_base::Diagnostic)>) {
+) -> (
+    Vec<(Box<str>, std::sync::Arc<str>)>,
+    Vec<(Box<str>, canoa_base::Diagnostic)>,
+) {
     let mut texts = Vec::new();
     let mut errors = Vec::new();
     let owner = |path: &str| {
@@ -125,7 +138,9 @@ pub(crate) fn place_all(
     let mut backends = Vec::new();
     for config in &project.backends {
         let found = transport_path(&config.transport).and_then(|(path, _)| {
-            [".cn", ".canoa"].iter().find_map(|ext| raw.get(format!("{path}{ext}").as_str()))
+            [".cn", ".canoa"]
+                .iter()
+                .find_map(|ext| raw.get(format!("{path}{ext}").as_str()))
         });
         let mut local = false;
         match found {
@@ -137,7 +152,11 @@ pub(crate) fn place_all(
                             "The transport module `{}` of the backend `{}` exports no function `{function}`.",
                             config.transport, config.name
                         );
-                        let error = PlaceError { name: "transport-form", span: Span::new(0, 0), message };
+                        let error = PlaceError {
+                            name: "transport-form",
+                            span: Span::new(0, 0),
+                            message,
+                        };
                         errors.push(("canoa.json".into(), error.diagnostic()));
                     }
                 }
@@ -147,7 +166,11 @@ pub(crate) fn place_all(
                     "The transport module `{}` of the backend `{}` is not found. It is `<package>/<module>`, and the package is this one or a dependency.",
                     config.transport, config.name
                 );
-                let error = PlaceError { name: "transport-not-found", span: Span::new(0, 0), message };
+                let error = PlaceError {
+                    name: "transport-not-found",
+                    span: Span::new(0, 0),
+                    message,
+                };
                 errors.push(("canoa.json".into(), error.diagnostic()));
             }
             None => {}
@@ -156,7 +179,11 @@ pub(crate) fn place_all(
             name: config.name.to_string(),
             transport: config.transport.to_string(),
             local,
-            options: config.options.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            options: config
+                .options
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
             include: config.include.iter().map(|p| p.to_string()).collect(),
         });
     }
@@ -169,13 +196,21 @@ pub(crate) fn place_all(
         Side::Backend(name) => (project.backends.iter())
             .find(|b| &b.name == name)
             .and_then(|b| b.main.as_ref())
-            .and_then(|(main, _)| crate::project::candidates(main).into_iter().find(|p| raw.contains_key(p.as_str()))),
+            .and_then(|(main, _)| {
+                crate::project::candidates(main)
+                    .into_iter()
+                    .find(|p| raw.contains_key(p.as_str()))
+            }),
         _ => None,
     };
     // The import of each transport differs by file: a module of the same package is a relative path.
     let place = |path: &str, text: &str, exposes: Option<&[(String, String)]>| {
         let Some(package) = owner(path) else {
-            return Placed { text: text.into(), errors: Vec::new(), expose: None };
+            return Placed {
+                text: text.into(),
+                errors: Vec::new(),
+                expose: None,
+            };
         };
         let mut backends = backends.clone();
         for backend in &mut backends {
@@ -185,31 +220,57 @@ pub(crate) fn place_all(
                 backend.transport = relative_import(path, &to);
             }
         }
-        let name = format!("{}/{}", package.name, crate::workspace::module_path(path, &package.source));
-        let placement = Placement { backends: &backends, default: project.default_backend.as_deref(), unit };
-        rewrite(text, &placement, &Module { path, name: &name, exposes })
+        let name = format!(
+            "{}/{}",
+            package.name,
+            crate::workspace::module_path(path, &package.source)
+        );
+        let placement = Placement {
+            backends: &backends,
+            default: project.default_backend.as_deref(),
+            unit,
+        };
+        rewrite(
+            text,
+            &placement,
+            &Module {
+                path,
+                name: &name,
+                exposes,
+            },
+        )
     };
     let mut exposes: Vec<(String, String)> = Vec::new();
-    let mut push = |path: &Box<str>, text: &std::sync::Arc<str>, placed: Placed, texts: &mut Vec<_>| {
-        if placed.errors.is_empty() {
-            let text = if placed.text == **text { text.clone() } else { placed.text.into() };
-            texts.push((path.clone(), text));
-        } else {
-            // The file stays as it is: the lines of the errors are the lines of the source.
-            texts.push((path.clone(), text.clone()));
-            errors.extend(placed.errors.iter().map(|e| (path.clone(), e.diagnostic())));
-        }
-    };
+    let mut push =
+        |path: &Box<str>, text: &std::sync::Arc<str>, placed: Placed, texts: &mut Vec<_>| {
+            if placed.errors.is_empty() {
+                let text = if placed.text == **text {
+                    text.clone()
+                } else {
+                    placed.text.into()
+                };
+                texts.push((path.clone(), text));
+            } else {
+                // The file stays as it is: the lines of the errors are the lines of the source.
+                texts.push((path.clone(), text.clone()));
+                errors.extend(placed.errors.iter().map(|e| (path.clone(), e.diagnostic())));
+            }
+        };
     for (path, text) in raw {
         if entry.as_deref() == Some(&**path) {
             continue;
         }
         let placed = place(path, text, None);
-        if let (Some(function), Some(entry), Some(package)) = (&placed.expose, &entry, owner(path)) {
+        if let (Some(function), Some(entry), Some(package)) = (&placed.expose, &entry, owner(path))
+        {
             let import = if owner(entry).is_some_and(|home| home.name == package.name) {
                 relative_import(entry, without_extension(path))
             } else {
-                format!("{}/{}", package.name, crate::workspace::module_path(path, &package.source))
+                format!(
+                    "{}/{}",
+                    package.name,
+                    crate::workspace::module_path(path, &package.source)
+                )
             };
             exposes.push((import, function.clone()));
         }
@@ -281,7 +342,11 @@ struct ServerFn {
 pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
     let mut errors = Vec::new();
     if !concerns(text) && module.exposes.is_none() {
-        return Placed { text: text.into(), errors, expose: None };
+        return Placed {
+            text: text.into(),
+            errors,
+            expose: None,
+        };
     }
     let (tokens, _) = lex(text);
     let mut out: Vec<u8> = text.as_bytes().to_vec();
@@ -300,7 +365,11 @@ pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
     }
     if placement.unit == Unit::Local {
         // The compiler reads the word itself: every body stays and every call is direct.
-        return Placed { text: text.into(), errors, expose: None };
+        return Placed {
+            text: text.into(),
+            errors,
+            expose: None,
+        };
     }
     let mut out = blanked.clone().into_bytes();
     let mut inserts: Vec<(u32, String)> = Vec::new();
@@ -314,7 +383,11 @@ pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
         let at = at_record(backend, module.name, &function.name);
         let record_type = record_type(&function.fields);
         let record = record_value(&function.fields);
-        let call_args: Vec<String> = function.fields.iter().map(|f| format!("input.{}", f.0)).collect();
+        let call_args: Vec<String> = function
+            .fields
+            .iter()
+            .map(|f| format!("input.{}", f.0))
+            .collect();
         let is_home = match placement.unit {
             Unit::Local | Unit::Caller => false,
             Unit::Backend(name) => name == backend.name,
@@ -362,12 +435,26 @@ pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
         expose = Some(name);
     }
     if let Some(exposes) = module.exposes {
-        entry(&blanked, &tree, exposes, expose.as_deref(), &mut inserts, &mut tail, &mut errors);
+        entry(
+            &blanked,
+            &tree,
+            exposes,
+            expose.as_deref(),
+            &mut inserts,
+            &mut tail,
+            &mut errors,
+        );
     }
     for (backend, function) in imports {
         let transport = &placement.backends[backend].transport;
-        let alias = format!("canoa{}{}{backend}", function[..1].to_uppercase(), &function[1..]);
-        tail.push_str(&format!("import {{ {function} as {alias} }} from \"{transport}\"\n"));
+        let alias = format!(
+            "canoa{}{}{backend}",
+            function[..1].to_uppercase(),
+            &function[1..]
+        );
+        tail.push_str(&format!(
+            "import {{ {function} as {alias} }} from \"{transport}\"\n"
+        ));
     }
     let mut text = String::from_utf8(out).expect("blanking keeps the text UTF-8");
     inserts.sort_by_key(|insert| std::cmp::Reverse(insert.0));
@@ -380,7 +467,11 @@ pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
         }
         text.push_str(&tail);
     }
-    Placed { text, errors, expose }
+    Placed {
+        text,
+        errors,
+        expose,
+    }
 }
 
 /// The body of a server function gets this suffix when the transport has `local`, and a function
@@ -394,7 +485,11 @@ fn use_import(imports: &mut Vec<(usize, &'static str)>, backend: usize, function
 }
 
 fn error(errors: &mut Vec<PlaceError>, name: &'static str, span: Span, message: impl Into<String>) {
-    errors.push(PlaceError { name, span, message: message.into() });
+    errors.push(PlaceError {
+        name,
+        span,
+        message: message.into(),
+    });
 }
 
 fn blank(out: &mut [u8], span: Span) {
@@ -406,11 +501,16 @@ fn blank(out: &mut [u8], span: Span) {
 }
 
 fn is_trivia(kind: K) -> bool {
-    matches!(kind, K::Whitespace | K::Newline | K::LineComment | K::BlockComment | K::DocComment)
+    matches!(
+        kind,
+        K::Whitespace | K::Newline | K::LineComment | K::BlockComment | K::DocComment
+    )
 }
 
 fn significant(tokens: &Tokens) -> Vec<u32> {
-    (0..tokens.len()).filter(|&t| !is_trivia(tokens.kind(t))).collect()
+    (0..tokens.len())
+        .filter(|&t| !is_trivia(tokens.kind(t)))
+        .collect()
 }
 
 fn token_text<'a>(text: &'a str, tokens: &Tokens, token: u32) -> &'a str {
@@ -419,7 +519,12 @@ fn token_text<'a>(text: &'a str, tokens: &Tokens, token: u32) -> &'a str {
 }
 
 /// The tokens of `server` or `server(name)` at `words[i]`: the name and the index after the form.
-fn server_form(text: &str, tokens: &Tokens, words: &[u32], i: usize) -> Option<(Option<u32>, usize)> {
+fn server_form(
+    text: &str,
+    tokens: &Tokens,
+    words: &[u32],
+    i: usize,
+) -> Option<(Option<u32>, usize)> {
     let is = |at: usize, kind: K| words.get(at).is_some_and(|&t| tokens.kind(t) == kind);
     if !is(i, K::Ident) || token_text(text, tokens, words[i]) != "server" {
         return None;
@@ -435,7 +540,9 @@ fn marks(text: &str, tokens: &Tokens) -> Vec<Mark> {
     let words = significant(tokens);
     let mut marks = Vec::new();
     for i in 0..words.len() {
-        let Some((name, mut next)) = server_form(text, tokens, &words, i) else { continue };
+        let Some((name, mut next)) = server_form(text, tokens, &words, i) else {
+            continue;
+        };
         let last = words[next - 1];
         let start = next;
         let mut is_async = false;
@@ -448,7 +555,9 @@ fn marks(text: &str, tokens: &Tokens) -> Vec<Mark> {
             }
             next += 1;
         }
-        let Some(&fn_token) = words.get(next) else { continue };
+        let Some(&fn_token) = words.get(next) else {
+            continue;
+        };
         if tokens.kind(fn_token) != K::FnKw {
             continue;
         }
@@ -490,10 +599,27 @@ fn conditions(
         if !is(i, K::HashIf) || !is(i + 1, K::LParen) {
             continue;
         }
-        let Some((name, next)) = server_form(text, tokens, &words, i + 2) else { continue };
-        if !is(next, K::RParen) || !is(next + 1, K::LBrace) {
+        let alone = server_form(text, tokens, &words, i + 2)
+            .filter(|&(_, next)| is(next, K::RParen) && is(next + 1, K::LBrace));
+        let Some((name, next)) = alone else {
+            // The word in a larger condition: the pass cannot give the checker a part of a condition.
+            let mut depth = 0;
+            for &word in &words[i + 1..] {
+                match tokens.kind(word) {
+                    K::LParen => depth += 1,
+                    K::RParen => depth -= 1,
+                    K::Ident if token_text(text, tokens, word) == "server" => {
+                        let message = "`server` and `server(name)` stand alone in a condition: `#if (server) { }`. Put another `#if` inside or around it.";
+                        error(errors, "server-condition-form", tokens.span(word), message);
+                    }
+                    _ => {}
+                }
+                if depth == 0 {
+                    break;
+                }
+            }
             continue;
-        }
+        };
         let holds = match (placement.unit, name) {
             (Unit::Local, _) => true,
             (Unit::Caller, _) => false,
@@ -507,8 +633,13 @@ fn conditions(
                 error(errors, "unknown-backend", tokens.span(name), message);
             }
         }
-        let Some(close) = closing(tokens, &words, next + 1) else { continue };
-        let head = Span::new(tokens.span(words[i]).start, tokens.span(words[next + 1]).end);
+        let Some(close) = closing(tokens, &words, next + 1) else {
+            continue;
+        };
+        let head = Span::new(
+            tokens.span(words[i]).start,
+            tokens.span(words[next + 1]).end,
+        );
         let body = Span::new(head.end, tokens.span(words[close]).start);
         let brace = tokens.span(words[close]);
         let other = (is(close + 1, K::HashElse) && is(close + 2, K::LBrace))
@@ -592,7 +723,11 @@ fn server_fn(
 ) -> Option<ServerFn> {
     let fn_token = tree.tokens.starts.binary_search(&mark.fn_start).ok()? as u32;
     let (id, parent) = node_at(tree, K::FnDecl, fn_token)?;
-    let syntax = SyntaxRef { text, parse: tree, id };
+    let syntax = SyntaxRef {
+        text,
+        parse: tree,
+        id,
+    };
     let decl = FnDecl::cast(syntax)?;
     let name = decl.name()?.to_string();
     let words = significant(&tree.tokens);
@@ -615,9 +750,18 @@ fn server_fn(
         return None;
     }
     let parts = children(tree, id);
-    if let Some(&generic) = parts.iter().find(|&&c| tree.tree.node(c).kind == K::TypeParamList) {
-        let message = "A `server fn` is not generic: the transport gets one function with one type.";
-        error(errors, "generic-server-function", node_span(tree, generic), message);
+    if let Some(&generic) = parts
+        .iter()
+        .find(|&&c| tree.tree.node(c).kind == K::TypeParamList)
+    {
+        let message =
+            "A `server fn` is not generic: the transport gets one function with one type.";
+        error(
+            errors,
+            "generic-server-function",
+            node_span(tree, generic),
+            message,
+        );
         return None;
     }
     let params = decl.params()?;
@@ -650,7 +794,12 @@ fn server_fn(
         }
         None => {
             let matches: Vec<usize> = (0..placement.backends.len())
-                .filter(|&b| placement.backends[b].include.iter().any(|p| matches(p, module.path)))
+                .filter(|&b| {
+                    placement.backends[b]
+                        .include
+                        .iter()
+                        .any(|p| matches(p, module.path))
+                })
                 .collect();
             match matches.as_slice() {
                 [one] => Some(*one),
@@ -660,7 +809,12 @@ fn server_fn(
                         .and_then(|d| placement.backends.iter().position(|b| b.name == d));
                     if found.is_none() {
                         let message = "No backend holds this `server fn`. Write `server(name) fn`, list the folder in `include` of a backend, or set `defaultBackend` in `canoa.json`.";
-                        error(errors, "server-function-without-backend", mark.span, message);
+                        error(
+                            errors,
+                            "server-function-without-backend",
+                            mark.span,
+                            message,
+                        );
                     }
                     found
                 }
@@ -682,7 +836,9 @@ fn server_fn(
         span: Span::new(item_start.min(mark.span.start), body_span.end),
         params: text[params_span.start as usize..params_span.end as usize].to_string(),
         fields,
-        result: text[params_span.end as usize..body_span.start as usize].trim_end().to_string(),
+        result: text[params_span.end as usize..body_span.start as usize]
+            .trim_end()
+            .to_string(),
         body: body_span,
         home,
         mark,
@@ -695,9 +851,9 @@ pub fn matches(pattern: &str, path: &str) -> bool {
         match pattern.split_first() {
             None => path.is_empty(),
             Some((&"**", rest)) => (0..=path.len()).any(|skip| parts(rest, &path[skip..])),
-            Some((first, rest)) => {
-                path.split_first().is_some_and(|(name, path)| part(first, name) && parts(rest, path))
-            }
+            Some((first, rest)) => path
+                .split_first()
+                .is_some_and(|(name, path)| part(first, name) && parts(rest, path)),
         }
     }
     fn part(pattern: &str, name: &str) -> bool {
@@ -706,12 +862,19 @@ pub fn matches(pattern: &str, path: &str) -> bool {
             Some((before, after)) => {
                 name.len() >= before.len() + after.len()
                     && name.starts_with(before)
-                    && (after.is_empty() || name[before.len()..].ends_with(after) && !after.contains('*'))
+                    && (after.is_empty()
+                        || name[before.len()..].ends_with(after) && !after.contains('*'))
             }
         }
     }
-    let pattern: Vec<&str> = pattern.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
-    let path: Vec<&str> = path.split('/').filter(|p| !p.is_empty() && *p != ".").collect();
+    let pattern: Vec<&str> = pattern
+        .split('/')
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    let path: Vec<&str> = path
+        .split('/')
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
     parts(&pattern, &path)
 }
 
@@ -754,7 +917,10 @@ fn record_type(fields: &[(String, String)]) -> String {
     if fields.is_empty() {
         return "{}".into();
     }
-    let fields: Vec<String> = fields.iter().map(|(name, ty)| format!("{name}: {ty}")).collect();
+    let fields: Vec<String> = fields
+        .iter()
+        .map(|(name, ty)| format!("{name}: {ty}"))
+        .collect();
     format!("{{ {} }}", fields.join(", "))
 }
 
@@ -762,7 +928,10 @@ fn record_value(fields: &[(String, String)]) -> String {
     if fields.is_empty() {
         return "{}".into();
     }
-    let fields: Vec<String> = fields.iter().map(|(name, _)| format!("{name}: {name}")).collect();
+    let fields: Vec<String> = fields
+        .iter()
+        .map(|(name, _)| format!("{name}: {name}"))
+        .collect();
     format!("{{ {} }}", fields.join(", "))
 }
 
@@ -787,8 +956,14 @@ fn entry(
             match tree.tree.node(child).kind {
                 K::IfDirective | K::DirectiveBody => pending.push(child),
                 K::FnDecl => {
-                    let decl = FnDecl::cast(SyntaxRef { text, parse: tree, id: child });
-                    let body = decl.filter(|decl| decl.name() == Some("main")).and_then(|decl| decl.body());
+                    let decl = FnDecl::cast(SyntaxRef {
+                        text,
+                        parse: tree,
+                        id: child,
+                    });
+                    let body = decl
+                        .filter(|decl| decl.name() == Some("main"))
+                        .and_then(|decl| decl.body());
                     mains.extend(body.map(|body| body.syntax().span().start + 1));
                 }
                 _ => {}
@@ -851,12 +1026,17 @@ fn prune(source: &str, mut kept: String, dropped: &[Span], tail: &str) -> String
                     let before = kept[..span.start as usize].trim_end();
                     let private = !before.ends_with("export")
                         && !before.ends_with("public")
-                        && !words.iter().any(|&t| matches!(tree.tokens.kind(t), K::ExportKw | K::PublicKw));
+                        && !words
+                            .iter()
+                            .any(|&t| matches!(tree.tokens.kind(t), K::ExportKw | K::PublicKw));
                     let name = words.iter().position(|&t| {
-                        matches!(tree.tokens.kind(t), K::FnKw | K::ConstKw | K::LetKw | K::EnumKw)
-                            || (tree.tokens.kind(t) == K::Ident && text_of(t) == "type")
+                        matches!(
+                            tree.tokens.kind(t),
+                            K::FnKw | K::ConstKw | K::LetKw | K::EnumKw
+                        ) || (tree.tokens.kind(t) == K::Ident && text_of(t) == "type")
                     });
-                    let Some(name) = name.and_then(|at| words.get(at + 1)).map(|&t| text_of(t)) else {
+                    let Some(name) = name.and_then(|at| words.get(at + 1)).map(|&t| text_of(t))
+                    else {
                         continue;
                     };
                     let inside = names(item).into_iter().filter(|&n| n == name).count();
@@ -871,13 +1051,22 @@ fn prune(source: &str, mut kept: String, dropped: &[Span], tail: &str) -> String
                         .filter(|&c| tree.tree.node(c).kind == K::ImportSpec)
                         .collect();
                     let local = |span: Span| -> Option<&str> {
-                        names(&kept[span.start as usize..span.end as usize]).last().copied()
+                        names(&kept[span.start as usize..span.end as usize])
+                            .last()
+                            .copied()
                     };
-                    let unused = |name: &str| suspects.iter().any(|s| s == name) && count(name) == names(item).into_iter().filter(|&n| n == name).count();
+                    let unused = |name: &str| {
+                        suspects.iter().any(|s| s == name)
+                            && count(name) == names(item).into_iter().filter(|&n| n == name).count()
+                    };
                     if specs.is_empty() {
                         // `import * as name from "..."`
                         let star = words.iter().any(|&t| tree.tokens.kind(t) == K::Star);
-                        let name = words.iter().rev().find(|&&t| tree.tokens.kind(t) == K::Ident).map(|&t| text_of(t));
+                        let name = words
+                            .iter()
+                            .rev()
+                            .find(|&&t| tree.tokens.kind(t) == K::Ident)
+                            .map(|&t| text_of(t));
                         if let (true, Some(name)) = (star, name)
                             && unused(name)
                         {
@@ -887,7 +1076,10 @@ fn prune(source: &str, mut kept: String, dropped: &[Span], tail: &str) -> String
                         continue;
                     }
                     let spans: Vec<Span> = specs.iter().map(|&s| node_span(&tree, s)).collect();
-                    let dead: Vec<bool> = spans.iter().map(|&s| local(s).is_some_and(|n| unused(n))).collect();
+                    let dead: Vec<bool> = spans
+                        .iter()
+                        .map(|&s| local(s).is_some_and(|n| unused(n)))
+                        .collect();
                     if dead.iter().all(|&d| d) {
                         cut = Some((span, span));
                         break 'items;
@@ -912,9 +1104,13 @@ fn prune(source: &str, mut kept: String, dropped: &[Span], tail: &str) -> String
                 _ => {}
             }
         }
-        let Some((span, named)) = cut else { return kept };
+        let Some((span, named)) = cut else {
+            return kept;
+        };
         suspects.extend(
-            names(&kept[named.start as usize..named.end as usize]).into_iter().map(str::to_string),
+            names(&kept[named.start as usize..named.end as usize])
+                .into_iter()
+                .map(str::to_string),
         );
         let mut bytes = kept.into_bytes();
         blank(&mut bytes, span);
@@ -947,8 +1143,20 @@ mod tests {
 
     fn placed(text: &str, unit: Unit, path: &str) -> Placed {
         let backends = backends();
-        let placement = Placement { backends: &backends, default: Some("api"), unit };
-        rewrite(text, &placement, &Module { path, name: "shop/page", exposes: None })
+        let placement = Placement {
+            backends: &backends,
+            default: Some("api"),
+            unit,
+        };
+        rewrite(
+            text,
+            &placement,
+            &Module {
+                path,
+                name: "shop/page",
+                exposes: None,
+            },
+        )
     }
 
     const PAGE: &str = "import { orders } from \"./orders\"\nimport { ServerError, start } from \"remo/rpc\"\n\nfn secret(): string {\n  return \"s3cret\"\n}\n\nexport server async fn buy(items: Item[], note: string): Result<Receipt, ServerError> {\n  return await orders.insert(secret(), items, note)\n}\n\nserver(billing) async fn charge(order: int): Result<Receipt, ServerError> {\n  return .Ok(receipt(order))\n}\n\nexport fn page(): string {\n  start()\n  return \"page\"\n}\n";
@@ -970,15 +1178,39 @@ mod tests {
         let out = placed(PAGE, Unit::Caller, "src/page.cn");
         assert!(out.errors.is_empty(), "{:?}", out.errors);
         assert!(!out.text.contains("s3cret"), "{}", out.text);
-        assert!(out.text.contains("import { ServerError, start } from \"remo/rpc\""), "{}", out.text);
-        assert!(out.text.lines().next().unwrap().trim().is_empty(), "{}", out.text);
+        assert!(
+            out.text
+                .contains("import { ServerError, start } from \"remo/rpc\""),
+            "{}",
+            out.text
+        );
+        assert!(
+            out.text.lines().next().unwrap().trim().is_empty(),
+            "{}",
+            out.text
+        );
         assert!(out.text.contains("export async fn buy(items: Item[], note: string): Result<Receipt, ServerError> {\n  return await canoaInvoke0({ backend: \"api\", module: \"shop/page\", name: \"buy\", options: Map([[\"url\", \"/\"]]) }, { items: items, note: note })\n}"), "{}", out.text);
         assert!(out.text.contains("canoaInvoke1({ backend: \"billing\", module: \"shop/page\", name: \"charge\", options: Map() }, { order: order })"));
-        assert!(out.text.contains("import { invoke as canoaInvoke0 } from \"remo/rpc\""));
-        assert!(out.text.contains("import { invoke as canoaInvoke1 } from \"test/bus\""));
+        assert!(
+            out.text
+                .contains("import { invoke as canoaInvoke0 } from \"remo/rpc\"")
+        );
+        assert!(
+            out.text
+                .contains("import { invoke as canoaInvoke1 } from \"test/bus\"")
+        );
         // No line of the source moves.
-        let page = out.text.lines().position(|l| l.starts_with("export fn page")).unwrap();
-        assert_eq!(page, PAGE.lines().position(|l| l.starts_with("export fn page")).unwrap());
+        let page = out
+            .text
+            .lines()
+            .position(|l| l.starts_with("export fn page"))
+            .unwrap();
+        assert_eq!(
+            page,
+            PAGE.lines()
+                .position(|l| l.starts_with("export fn page"))
+                .unwrap()
+        );
         assert!(lines(&out.text) > lines(PAGE));
         assert!(!parse(&out.text).has_errors(), "{}", out.text);
     }
@@ -988,9 +1220,15 @@ mod tests {
         let out = placed(PAGE, Unit::Backend("api"), "src/page.cn");
         assert!(out.errors.is_empty(), "{:?}", out.errors);
         assert!(out.text.contains("s3cret"));
-        assert!(out.text.contains("async fn buyCanoaBody(items: Item[], note: string)"));
+        assert!(
+            out.text
+                .contains("async fn buyCanoaBody(items: Item[], note: string)")
+        );
         assert!(out.text.contains("return await canoaLocal0({ backend: \"api\", module: \"shop/page\", name: \"buy\", options: Map([[\"url\", \"/\"]]) }, async (input: { items: Item[], note: string }) => await buyCanoaBody(input.items, input.note), { items: items, note: note })"), "{}", out.text);
-        assert!(out.text.contains("export fn canoaExposeshop_page() {\n  canoaExpose0("));
+        assert!(
+            out.text
+                .contains("export fn canoaExposeshop_page() {\n  canoaExpose0(")
+        );
         assert_eq!(out.expose.as_deref(), Some("canoaExposeshop_page"));
         // `charge` lives on `billing`.
         assert!(out.text.contains("return await canoaInvoke1("));
@@ -1020,9 +1258,15 @@ mod tests {
     fn conditions_keep_the_branch_of_the_unit() {
         let text = "#if (server(billing)) {\n  let gateway = 1\n} #else {\n  let gateway = 2\n}\n#if (server) {\n  let pool = 3\n}\n";
         let billing = placed(text, Unit::Backend("billing"), "src/a.cn").text;
-        assert!(billing.contains("gateway = 1") && !billing.contains("gateway = 2") && billing.contains("pool = 3"));
+        assert!(
+            billing.contains("gateway = 1")
+                && !billing.contains("gateway = 2")
+                && billing.contains("pool = 3")
+        );
         let api = placed(text, Unit::Backend("api"), "src/a.cn").text;
-        assert!(!api.contains("gateway = 1") && api.contains("gateway = 2") && api.contains("pool = 3"));
+        assert!(
+            !api.contains("gateway = 1") && api.contains("gateway = 2") && api.contains("pool = 3")
+        );
         let caller = placed(text, Unit::Caller, "src/a.cn").text;
         assert!(caller.contains("gateway = 2") && !caller.contains("pool"));
         assert_eq!(caller.len(), text.len());
@@ -1032,16 +1276,42 @@ mod tests {
     #[test]
     fn wrong_forms_are_errors() {
         let name = |text: &str| -> Vec<&'static str> {
-            placed(text, Unit::Caller, "src/a.cn").errors.iter().map(|e| e.name).collect()
+            placed(text, Unit::Caller, "src/a.cn")
+                .errors
+                .iter()
+                .map(|e| e.name)
+                .collect()
         };
-        assert_eq!(name("server fn f(): int { return 1 }"), ["server-function-async"]);
-        assert_eq!(name("server async fn f<T>(x: T): T { return x }"), ["generic-server-function"]);
+        assert_eq!(
+            name("server fn f(): int { return 1 }"),
+            ["server-function-async"]
+        );
+        assert_eq!(
+            name("server async fn f<T>(x: T): T { return x }"),
+            ["generic-server-function"]
+        );
         assert_eq!(name("server(queue) async fn f() {}"), ["unknown-backend"]);
-        assert_eq!(name("server async fn f(x: &int) {}"), ["server-function-reference"]);
-        assert_eq!(name("fn g() {\n  server async fn f() {}\n}"), ["server-function-place"]);
+        assert_eq!(
+            name("server async fn f(x: &int) {}"),
+            ["server-function-reference"]
+        );
+        assert_eq!(
+            name("fn g() {\n  server async fn f() {}\n}"),
+            ["server-function-place"]
+        );
+        assert_eq!(name("#if (rust && !server) {}"), ["server-condition-form"]);
+        assert_eq!(name("#if (rust) {\n  const server = 1\n}"), [] as [&str; 0]);
         let backends = backends();
-        let placement = Placement { backends: &backends, default: None, unit: Unit::Caller };
-        let module = Module { path: "src/a.cn", name: "shop/a", exposes: None };
+        let placement = Placement {
+            backends: &backends,
+            default: None,
+            unit: Unit::Caller,
+        };
+        let module = Module {
+            path: "src/a.cn",
+            name: "shop/a",
+            exposes: None,
+        };
         let out = rewrite("server async fn f() {}", &placement, &module);
         assert_eq!(out.errors[0].name, "server-function-without-backend");
     }
@@ -1050,11 +1320,22 @@ mod tests {
     fn the_entry_module_exposes_every_module_first() {
         let text = "export async fn main() {\n  serve()\n}\n";
         let backends = backends();
-        let placement = Placement { backends: &backends, default: Some("api"), unit: Unit::Backend("api") };
+        let placement = Placement {
+            backends: &backends,
+            default: Some("api"),
+            unit: Unit::Backend("api"),
+        };
         let exposes = vec![("./page".to_string(), "canoaExposeshop_page".to_string())];
-        let module = Module { path: "src/api.cn", name: "shop/api", exposes: Some(&exposes) };
+        let module = Module {
+            path: "src/api.cn",
+            name: "shop/api",
+            exposes: Some(&exposes),
+        };
         let out = rewrite(text, &placement, &module);
-        assert!(out.text.starts_with("export async fn main() { canoaExposeAll();\n  serve()\n}\n"));
+        assert!(
+            out.text
+                .starts_with("export async fn main() { canoaExposeAll();\n  serve()\n}\n")
+        );
         assert!(out.text.contains("fn canoaExposeAll() {\n  canoaExposeshop_page()\n}\nimport { canoaExposeshop_page } from \"./page\"\n"));
         assert!(!parse(&out.text).has_errors(), "{}", out.text);
     }

@@ -11,7 +11,7 @@ Design notes for work after 0.1. Each one answers a card of the backlog in [TASK
 | [B-03](B-03-api-contracts-and-nuclo.md) | proposal, not scheduled | A typed endpoint is a library helper that already runs on 0.1. Two small language changes help Nuclo. The binary codec stays an experiment. |
 | [B-04](B-04-playground-and-wasm.md) | proposal, not scheduled | Go for a playground that runs in the browser alone. Defer a Wasm output target. |
 | [B-05](B-05-packages-and-performance-tools.md) | proposal, not scheduled | Defer a registry, a solver and a lockfile of our own: npm already carries a Canoa package. Go for a report of measured allocations, separate from the list of copies. |
-| [B-06](B-06-server-functions.md) | proposal, not scheduled | A `server fn` lives on a backend that `canoa.json` names, and every caller calls it as an ordinary async function. The language only moves the body and replaces the call; a library such as Remo makes the endpoint. It reverses one rejection of B-03. |
+| [B-06](B-06-server-functions.md) | proposal, with a first implementation (section 14) | A `server fn` lives on a backend that `canoa.json` names, and every caller calls it as an ordinary async function. The language only moves the body and replaces the call; a library such as Remo makes the endpoint. It reverses one rejection of B-03. |
 
 ## How to read a sample
 

@@ -23,8 +23,8 @@ pub use scratch::{ScratchError, ScratchPlan};
 pub use test_protocol::*;
 pub use test_report::*;
 pub use testing::*;
-pub mod place;
 mod packages;
+pub mod place;
 mod project;
 mod tool;
 mod typescript;
@@ -43,13 +43,13 @@ pub use json::{
 pub use json::{json_entry, json_key, set_json_entry};
 pub use json::{npm_dependencies, npm_exports, npm_package_version, typescript_check_config};
 pub use memo::{Counts, MEMO_SET_LEN, Memo, MemoSet};
+pub use place::Side;
 pub use project::{
-    BUILD_FILES, BackendConfig, is_package_name, normalize_path, relative_path, target_by_name, target_name,
-    written_project_name,
+    BUILD_FILES, BackendConfig, is_package_name, normalize_path, relative_path, target_by_name,
+    target_name, written_project_name,
 };
 pub use tool::{Tool, ToolFile, ToolPlace, map_tool_errors};
 pub use typescript::*;
-pub use place::Side;
 pub use workspace::{Package, Project, ROOT, Slot, Snapshot, TargetConfig, Workspace};
 pub use write::{Manifest, WritePlan, fnv1a64, plan_writes};
 

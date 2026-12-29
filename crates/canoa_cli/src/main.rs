@@ -1129,13 +1129,21 @@ fn load(
     let mut project = workspace.snapshot();
     if let Some(name) = backend
         && !project.project().backends.iter().any(|b| b.name == name)
-        && !project.project_diagnostics().iter().any(|(_, d)| d.severity == Severity::Error)
+        && !project
+            .project_diagnostics()
+            .iter()
+            .any(|(_, d)| d.severity == Severity::Error)
     {
-        let names: Vec<_> = (project.project().backends.iter()).map(|b| format!("`{}`", b.name)).collect();
+        let names: Vec<_> = (project.project().backends.iter())
+            .map(|b| format!("`{}`", b.name))
+            .collect();
         return Err(if names.is_empty() {
             format!("`--backend {name}`: `canoa.json` has no `backends`.")
         } else {
-            format!("`--backend {name}`: the backends of `canoa.json` are {}.", names.join(", "))
+            format!(
+                "`--backend {name}`: the backends of `canoa.json` are {}.",
+                names.join(", ")
+            )
         });
     }
     let mut loaded = vec!["canoa.json".to_string()];
