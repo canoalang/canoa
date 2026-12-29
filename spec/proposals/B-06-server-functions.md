@@ -480,4 +480,5 @@ canoa build --backend api    # the backend `api`: its target, its `main`, its `o
 | The callers have a Swift target | The entry module of a backend is a module of every unit, so its `main` and the `main` of the app share one Swift name, which is an error. Put the `main` of the backend inside `#if (rust)` or the condition of its target. |
 | A type error in a body | `canoa check` reads the callers, where the bodies are not. `canoa check --backend <name>` reads them. |
 | The editor reports the errors of this note | Only a build does. |
+| `canoa watch --backend` | Tried by hand, with edits of bodies, of the transport and of `canoa.json`. No test of the suite runs a watch with a backend. |
 | `local` in Remo (section 5) | `remo/rpc` has no `local`: a call inside the backend is a plain call, so an `abort` in it ends the handler that called. |

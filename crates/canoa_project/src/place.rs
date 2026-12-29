@@ -203,7 +203,7 @@ pub(crate) fn place_all(
             name: "backend-gone",
             span: Span::new(0, 0),
             message: format!(
-                "This build is of the backend `{name}`, and `canoa.json` has no such backend."
+                "This build is of the backend `{name}`, and `canoa.json` does not give it: the backend is not there, or its entry has an error."
             ),
         };
         errors.push(("canoa.json".into(), error.diagnostic()));

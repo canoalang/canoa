@@ -1314,7 +1314,7 @@ mod tests {
         workspace.set_text("canoa.json", config("").into());
         let errors = workspace.snapshot().project_diagnostics();
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].1.message.contains("no such backend"));
+        assert!(errors[0].1.message.contains("does not give it"));
     }
 
     #[test]
