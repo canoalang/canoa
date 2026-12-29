@@ -1527,6 +1527,6 @@ Verification · docs
 
 - [x] Provide the form, the rules with their diagnostics, the handling of failures, the difference from B-03 and the open questions for the owner.
 
-Progress · On 2026-12-28 the proposal is `spec/proposals/B-06-server-functions.md`. The owner asked for it and liked a first sketch on that day; a review then changed the handling of failures, which the owner decides. It is a proposal for after 0.1: it changes no rule of 0.1, and the owner decides on it.
+Progress · On 2026-12-28 the proposal is `spec/proposals/B-06-server-functions.md`. The owner asked for it, saw three forms and chose the one of the note on that day: the language knows where a function lives, and a library such as Remo makes the endpoint and the call. It is a proposal for after 0.1: it changes no rule of 0.1, and the owner decides on it.
 
 Verification · docs
