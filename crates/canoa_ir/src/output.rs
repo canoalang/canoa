@@ -68,8 +68,50 @@ pub struct EmitOptions {
     pub platform: Option<Platform>,
     /// Swift module or Kotlin base package from the root project.
     pub native: Option<Box<str>>,
+    /// The hand-written files that the modules import from `rust:`, `swift:` or `kotlin:` (FFI4).
+    pub native_files: Vec<NativeFile>,
     /// Entry-module output of an asynchronous program (ASY6).
     pub uses_async: bool,
+}
+
+/// A hand-written native file of a package that `build` copies into the output (FFI4).
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct NativeFile {
+    /// Its workspace path.
+    pub source: Box<str>,
+    /// Its path in the output folder.
+    pub path: Box<str>,
+    /// Where its names are: a Rust module of the crate root or a Kotlin package; empty for the default package and on Swift.
+    pub module: Box<str>,
+}
+
+impl EmitOptions {
+    /// The file that the relative specifier `spec` names in the module at `from`; `None` for a native module.
+    pub fn native_file(&self, from: &str, spec: &str) -> Option<&NativeFile> {
+        let source = relative_specifier(from, spec)?;
+        self.native_files
+            .iter()
+            .find(|file| *file.source == *source)
+    }
+}
+
+/// The path of the file that the foreign specifier `spec` names in the module at `from`, when it is relative (FFI4).
+pub fn relative_specifier(from: &str, spec: &str) -> Option<String> {
+    if !(spec.starts_with("./") || spec.starts_with("../")) {
+        return None;
+    }
+    let mut path: Vec<_> = from.split('/').collect();
+    path.pop();
+    for part in spec.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if path.last().is_some_and(|last| *last != "..") => {
+                path.pop();
+            }
+            part => path.push(part),
+        }
+    }
+    Some(path.join("/"))
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]

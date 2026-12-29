@@ -174,7 +174,9 @@ fn run_case(
     }
     valid_name(short)?;
     let project = read(&dir.join("canoa.json"))?.unwrap_or_else(|| Arc::from(RUN_PROJECT));
-    let sources: Vec<_> = files.iter().filter(|file| is_source(file)).collect();
+    let sources: Vec<_> = (files.iter())
+        .filter(|file| is_source(file) || is_native(file))
+        .collect();
     let workspace = workspace_files(project, &dir, &sources)?;
     let known = |file: &str| {
         is_source(file)
@@ -460,6 +462,14 @@ fn group(files: Vec<String>, depth: impl Fn(&str) -> usize) -> BTreeMap<String, 
 
 fn is_source(file: &str) -> bool {
     file.ends_with(".cn") || file.ends_with(".canoa")
+}
+
+/// A hand-written file that a module of the case imports with `rust:./`, `swift:./` or `kotlin:./` (FFI4).
+pub fn is_native(file: &str) -> bool {
+    host_file(file).is_none()
+        && [".rs", ".swift", ".kt"]
+            .iter()
+            .any(|extension| file.ends_with(extension))
 }
 
 fn read(path: &Path) -> Result<Option<Arc<str>>, String> {

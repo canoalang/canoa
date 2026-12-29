@@ -94,6 +94,7 @@ fn prepare(
             target: plan.target,
             platform: Some(plan.platform),
             emit: EmitOptions {
+                root: plan.root(),
                 check_layout: plan.target == Target::Ts,
                 ..EmitOptions::default()
             },

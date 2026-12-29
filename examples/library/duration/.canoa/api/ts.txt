@@ -1,0 +1,8 @@
+canoa-api 1 ts
+
+module file
+fn age: export function age(path: string): number | undefined
+
+module text
+fn format: export function format(seconds: number): string [free]
+fn parse: export function parse(text: string): CnResult<number, string> [free]

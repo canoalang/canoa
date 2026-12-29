@@ -2269,6 +2269,8 @@ impl Workspace {
     /// keeps them sorted by bytes, and the list starts empty. A list that differs from the last one marks the project
     /// model as changed (`toolchain/cli-and-projects.md`, section 5.10, CD-cli-55).
     pub fn set_missing_folders(&mut self, folders: Vec<Box<str>>) { todo!() }
+    /// The texts of the files of `Snapshot::native_paths` that the host finds (FFI4).
+    pub fn set_natives(&mut self, natives: BTreeMap<Box<str>, Arc<str>>) { todo!() }
     /// A shallow copy that shares the slots and the facts cell. Edits of the copy do not reach `self`
     /// (`toolchain/editors-and-lsp.md`, sections 3.9 and 4.4).
     pub fn fork(&self) -> Workspace { todo!() }
@@ -2304,7 +2306,7 @@ impl Snapshot {
 
 **`Workspace::new(threads)`** runs step 1 on the ten declaration files and gives them the ids 0 to 9 (section 5.1). The files are parsed one time for each workspace. A process has one workspace for each root package that it serves: the CLI and the service one, the language server one for each root package of `editors-and-lsp.md`, section 2.2, the conformance runner one for each case.
 
-**`set_text(path, text)`**, the only way a text enters:
+**`set_text(path, text)`**, the only way a Canoa text or a `canoa.json` enters:
 
 1. A text equal to the text of the slot changes nothing.
 2. A path whose last part is `canoa.json` is a project file. The workspace keeps its text, gives it a file id, and marks the project model as changed.
@@ -2317,6 +2319,8 @@ impl Snapshot {
 **`remove(path)`** empties the slot and marks the set of files as changed. The id stays reserved for the path.
 
 **`set_missing_folders(folders)`** keeps the list, sorted by bytes. A list that differs from the last one marks the project model as changed. The project model reports `source-folder-missing` for a package whose source folder is in the list and holds no source file of the workspace. It reads the slots, as the check of `main-file-missing` does, so a snapshot checks it again when the project model, the list or the set of files changed. For that package it gives no `main-file-missing` and no `entry-without-main`. So a new source file under a folder of the list ends the error without a new list, and no client takes a folder out of the list. A folder removed after the last load of the build unit gives its error at the next load. The list starts empty, so a client that reads no folder (a benchmark, a unit test) gets no `source-folder-missing` (`cli-and-projects.md`, section 5.10, CD-cli-55).
+
+**`set_natives(natives)`** replaces the texts of the hand-written native files (`../language/interop.md`, section 5.1, rule 7). A client reads the files of `Snapshot::native_paths` after it has set the sources, with `canoa_host::load_natives`, and again when an import or one of the files changes. An import of a file that is not in the list is `module-not-found`. `Goal::Emit` adds a copy of each file that the emitted modules import to `Built::outputs`, and `Built::native_sources` maps the copy back to its file.
 
 **`fork()`** makes a copy that shares the slots, the facts cell and the counter `next_gen` with `self`. A client changes only the texts of source files in a copy, with `set_text`, `set_not_utf8` and `remove`, and then drops the copy (`editors-and-lsp.md`, sections 3.9 and 4.4). The copy takes each new `summary_gen` from the shared counter, so one value never stands for two different summaries in the memo cells that the copy and `self` share. With a counter of its own, a copy and `self` could give one value to two different summaries of one file, and the check cell of a shared slot would then return an output made from the other summary. The shared facts cell holds the last solve, of the copy or of `self`: an equal key reuses it, and another key solves again, so a copy changes the time of a build of `self`, never its output. (CD-architecture-66)
 

@@ -3,7 +3,7 @@ export { Entry, label } from "./entry"
   export { browserKey, webOnly } from "./web"
 } #else {
   export { nativeKey } from "./middle"
-  #if (linux || jvm) {
+  #if (linux || macos || jvm) {
     export { systemName } from "./middle"
   }
 }

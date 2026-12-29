@@ -172,7 +172,7 @@ A keyword belongs to one of four classes (SYN4; CD-grammar-6):
 
 1. **Reserved words** are the words that Canoa 0.1 uses. Each is lexed with its own kind (`FN_KW`) and is never a Name. `is` and `as` are reserved, unlike in TypeScript, because a line that starts with them continues the line above (section 4.3); as identifiers they would make that rule depend on the meaning of a name.
 2. **Contextual words** are lexed as `IDENT`. The parser reads a contextual word as a keyword only in its place, and then stores the token with its keyword kind (section 8.1):
-   - `from`: after the clause of an `import` and after the list of a re-export; before the name of a variant in an `enum` (`from Words(text: string)`), where `from` with no word after it is a variant with that name (CD-grammar-53);
+   - `from`: after the clause of an `import` and after the list of a re-export; before the name of a variant in an `enum` (`from Words(text: string)`), where `from` with no word after it is a variant with that name (CD-grammar-53); **[next]** after the signature of an `extern fn` (section 5.4, rule 3);
    - `of`: in the head of a `for`, after the binding;
    - `type`: at the start of an item (after its attributes, marks, visibility and `extern`) when the next token is on the same line and is an identifier, a word reserved for later or a TypeScript word (rules 3 and 4 then report that word); also after `import` when the next token is `{` or `*`, and after `export` when the next token is `{` (the TS forms `import type` and `export type`);
    - `test`: at the start of an item when the next token is a `STRING_LIT` on the same line;
@@ -701,6 +701,16 @@ TestDecl       = "test" STRING_LIT Block ;
 1. The words before `fn` stand in this order: attributes and marks, the visibility, `extern`, `async`. Another order is the error `modifier-order`, and the fix writes this order (safe). (CD-grammar-21)
 2. The name of a top-level function is a Name; the name of a function inside `impl` is a Word (section 3.4, rule 5).
 3. The body of a `fn` is a block. The body of an `extern fn` is a `RawBody` (the inline form) or nothing (the host form) (FFI2). A `RawBody` after a `fn` that is not `extern` is the error `raw-text-place`. A `RawBody` holds only `RAW_TEXT` entries and comments; any other token in it is the error `extern-body`, "An `extern` body holds raw entries: ``ts`...` ``".
+
+   **[next]** The signature of an `extern fn` can be followed by a file (the file form; `interop.md`, section 3.11):
+
+   ```ebnf
+   FnDecl         = [ Visibility ] [ "extern" ] [ "async" ] "fn" FnName [ TypeParams ] Params
+                    [ ":" Type ] [ ExternFile ] [ Block | RawBody ] ;
+   ExternFile     = "from" STRING_LIT ;
+   ```
+
+   `from` is a keyword there only when it stands on the line where the signature ends and a `STRING_LIT` follows it on that line. The parser reads the part after every `fn`; after a `fn` that is not `extern` it is the error `extern-file-place`: "Only an `extern fn` takes its body from a file." In the tree it is the node `ExternFile`, between the signature and the body of the `FnDecl`. The string is plain, as the specifier of an import is. No legal program changes its meaning, because in 0.1 a `from` in this place is the error `statement-end`. (CD-grammar-54)
 4. A `fn` that is not `extern` and has no body is legal syntax, because the declaration files declare intrinsics in that form (`prelude-and-std.md`, section 2.2). In a user file step 1 reports it as the error `missing-body`: "A function needs a body: `{ ... }`." Step 1 does not report `missing-body` when another error of the form is its one diagnostic (SYN12). There are four cases:
    - the `fn` has the mark `@intrinsic` (the error of `prelude-and-std.md`, CD-prelude-2);
    - it was read from the row `ts-function`;
@@ -1814,6 +1824,7 @@ Everything in this chapter is [0.1], except:
 **[next]**
 
 - `impl Name for Type` (TYP7). Until then the parser reads it and reports `impl-for` (section 5.4, rule 7).
+- The file form of `extern fn` (FFI2): `from "./file"` after the signature (section 5.4, rule 3; `interop.md`, section 3.11).
 - A local `fn` (SYN19). The parser reads it now; the checker reports `local-fn` until then.
 - `defer { ... }` (SYN18). The word is reserved; the parser reads the form as an opaque TS form with `reserved-later` (section 9.4).
 - The forms that `interface` (TYP7), `class` (FFI7), `worker` (ASY4) and `readonly` (VAL11, O6) are reserved for (SYN4). Until then each word is reserved (section 3.4, rule 3).
@@ -1884,3 +1895,4 @@ A row whose rule starts with "Follows from" names the decision that now fixes th
 | CD-grammar-51 | An identifier `r` or `b` followed at once by `"` is one `STRING_LIT` with the lexer error `string-prefix`. An escape in its text gives no error, and the checker gives the token the error type. As with CD-grammar-46, no legal program changes its meaning. | 3.6 |
 | CD-grammar-52 | The Name `where` after a `fn` signature on its line is the parser error `where-clause`, and `where` after the expression that follows `of` in the head of a `for` is the parser error `for-where`; neither is a row of SYN14. The parser puts `where` and the tokens after it into one `ErrorNode`, up to the first `{` (in a `fn`) or the `)` of the head (in a `for`), or up to a sync token. | 5.4, 5.7 |
 | CD-grammar-53 | `from` directly before the name of a variant is the mark of CD-types-87. The contextual word is a keyword there only when a word follows it, so `from` and `from(x: int)` are still variants with the name `from`, and no legal program changes its meaning. A `STRING_LIT` as the name of a field in a record literal is read by the parser, and the checker decides whether it is `quoted-field`. | 3.4, 5.4, 5.8 |
+| CD-grammar-54 | [next] `from` and a `STRING_LIT` after a `fn` signature, on the line where it ends, are the node `ExternFile` of the file form. After a `fn` that is not `extern` they are the error `extern-file-place`. No legal program changes its meaning. | 3.4, 5.4 |

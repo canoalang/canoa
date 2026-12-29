@@ -785,7 +785,11 @@ fn build_snapshot(
                 emit: EmitOptions {
                     root: (out.as_deref())
                         .filter(|out| target == Target::Ts && *out != root)
-                        .map_or_else(Box::default, |out| relative(out, root).into()),
+                        .map_or_else(Box::default, |out| {
+                            // Node resolves the links of a module's path before its imports.
+                            relative(&canoa_host::real_path(out), &canoa_host::real_path(root))
+                                .into()
+                        }),
                     ..EmitOptions::default()
                 },
             },
@@ -1231,6 +1235,7 @@ fn load(
             workspace.set_text(&name, text);
         }
     }
+    canoa_host::load_natives(&mut workspace, root).map_err(|e| e.to_string())?;
     workspace.snapshot();
     report.timings.push(("snapshot".into(), clock.elapsed()));
     Ok(workspace)

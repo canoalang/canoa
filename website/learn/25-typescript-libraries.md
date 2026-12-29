@@ -794,32 +794,18 @@ export fn main() {
 }
 ```
 
-A relative import belongs to your host project, so `canoa run` does not start this program. Build it
-and start it from a file of your own:
-
-<!-- test: write start.ts -->
-```ts
-import { cn_main } from "./src/main.cn.ts";
-
-cn_main();
-```
-
 <!-- test: shell -->
 ```sh
-canoa run 2>&1 || echo "exit $?"
-canoa build 2>/dev/null
-node start.ts
+canoa run
 ```
 
 <!-- test: stdout -->
 ```text
-canoa: `main` needs the host project on `ts`: foreign import `ts:./headers.ts` needs files or native dependencies of the host. Run it from `npm`: `npm run dev`.
-exit 2
 accept: text/html
 host: example.com
 ```
 
-In a project with Vite the development server does this for you; see
+`canoa run` starts the program on Node, so this works when the platform of `ts` is `node`. In a project with Vite the development server does this for you; see
 [Canoa inside a native app](26-canoa-in-native-apps.md).
 
 ## One module for all targets
@@ -940,7 +926,7 @@ Few places to look at is one more reason to use a library in one module.
 | --- | --- |
 | `import { a } from "ts:package"` | names of a package or a Node module |
 | `import x from "ts:package"`, `import * as x from "ts:package"` | the default export, all exports |
-| `import { a } from "ts:./file.ts"` | a TypeScript file of the project; needs the host project |
+| `import { a } from "ts:./file.ts"` | a TypeScript file of the project |
 | `import { a } from "ts:global"` | a global name |
 | `const x: T = foreign` | convert: copy, check whole numbers |
 | `foreign as Name` | name a TypeScript type; no check at run time |

@@ -218,10 +218,12 @@ impl State {
                     .map(|p| normalize(&self.root.join(&*p.source)))
             })
             .flatten();
+        let native_files = snapshot.native_paths();
         let mut reload = false;
         let mut files = BTreeSet::new();
         for path in paths {
             let path = normalize(path);
+            native_changed |= native_files.contains(&workspace_path(&self.root, &path));
             if let Some(source) = &ts_source {
                 let native = path.starts_with(source)
                     && !path.file_name().and_then(|s| s.to_str()).is_some_and(|s| {
@@ -275,7 +277,7 @@ impl State {
             }
         }
         let relevant = reload || !files.is_empty() || native_changed;
-        // Native inputs are intentionally absent from Workspace; still schedule a check when
+        // The `ts:` inputs are intentionally absent from Workspace; still schedule a check when
         // only their disk contents changed and the Canoa snapshot is unchanged.
         self.retry |= native_changed;
         if reload {
@@ -284,6 +286,7 @@ impl State {
             for path in files {
                 self.set_file(&path)?;
             }
+            self.load_natives()?;
         }
         Ok(relevant)
     }
@@ -338,7 +341,10 @@ impl State {
             self.workspace.remove(&path);
             self.known.remove(&path);
         }
-        Ok(())
+        self.load_natives()
+    }
+    fn load_natives(&mut self) -> Result<(), Failure> {
+        canoa_host::load_natives(&mut self.workspace, &self.root).map_err(host)
     }
     fn round(&mut self, args: &Args, cwd: &Path, mut report: Report) -> Result<(), u8> {
         let snapshot = self.workspace.snapshot();

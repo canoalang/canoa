@@ -31,9 +31,18 @@ pub fn build_options(mode: crate::options::Mode) -> BuildOptions {
 /// One workspace for each case (architecture, section 12.8), with one thread: the cases build in parallel.
 fn snapshot(files: &[(String, Arc<str>)]) -> Arc<Snapshot> {
     let mut workspace = Workspace::new(1);
-    for (path, text) in files {
+    let (natives, sources): (Vec<_>, Vec<_>) = files
+        .iter()
+        .partition(|(path, _)| crate::cases::is_native(path));
+    for (path, text) in sources {
         workspace.set_text(path, text.clone());
     }
+    let natives = natives.into_iter();
+    workspace.set_natives(
+        natives
+            .map(|(path, text)| (path.as_str().into(), text.clone()))
+            .collect(),
+    );
     workspace.snapshot()
 }
 
@@ -206,9 +215,13 @@ fn print_cases(
         let snapshot = snapshot(&case.files);
         let print = |target| {
             let host = native::host_files(case, target);
-            // A host function has a fixed name on these targets, so the case has a project of its own
-            // (testing, section 6.3).
-            let alone = namespaced && !host.is_empty() && target != Target::Ts;
+            // A host function and a native file have a fixed name on these targets, so the case has a project of its
+            // own (testing, section 6.3).
+            let native = case
+                .files
+                .iter()
+                .any(|(path, _)| crate::cases::is_native(path));
+            let alone = namespaced && (native || !host.is_empty()) && target != Target::Ts;
             let id = (namespaced && !alone).then_some(case.id.as_str());
             let testing = case.entry == Entry::Tests;
             let emit = EmitOptions {

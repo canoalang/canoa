@@ -186,6 +186,14 @@ pub mod canoa {
 
 `include!` reads a path relative to the file that holds it, so the root file and the module files stay in `<out>`. A module with `native_if` gets `#[allow(unused_mut, unused_imports)]` on the line before its `pub mod`. Every module is `pub mod`: item visibility (section 3.4) controls what native code sees. In a test build the root file also holds `pub mod cn_test { include!("cn_test.rs"); }` right after `cn_rec` (section 5.10).
 
+Each hand-written file that a module imports with `rust:./` (`../language/interop.md`, section 5.1, rule 7) adds three lines after the module `canoa`. It stands outside `canoa`, because that module forbids `unsafe`:
+
+```rust
+#[allow(dead_code)]
+#[path = "cn_native_file.rs"]
+pub mod cn_native_file;
+```
+
 The host crate includes the root file once, at its crate root:
 
 | Output | `src/lib.rs` |

@@ -3,7 +3,7 @@
 #   ci/examples.sh [name...]     no name: every example
 # CANOA_BINARY names the compiler (default: target/debug/canoa).
 set -euo pipefail
-all=(shared hosts/vite hosts/cargo hosts/swiftpm hosts/gradle changes web api swift kotlin contract)
+all=(shared library hosts/vite hosts/cargo hosts/swiftpm hosts/gradle changes web api swift kotlin contract)
 root=$(cd "$(dirname "$0")/.." && pwd)
 CANOA_BINARY=$(realpath "${CANOA_BINARY:-$root/target/debug/canoa}")
 export CANOA_BINARY
@@ -116,6 +116,7 @@ example() {
   run canoa fmt --check
   case $1 in
     shared) run canoa test ;;
+    library) cd duration; run canoa fmt --check; run canoa test ;;
     hosts/vite) run npm install; run npm run build ;;
     hosts/cargo) run cargo build ;;
     hosts/swiftpm) run swift build; run canoa build ;;

@@ -6,7 +6,7 @@ extern fn save(key: string): Result<void, Error>
 extern fn parse(text: string): Result<int, Error> {
   ts`JSON.parse(text)`
   rust`text.parse::<i64>()`
-  swift`parseText(text)`
+  swift`try parseText(text)`
   kotlin`text.toLong()`
 }
 extern fn lookup(key: string): Result<int?, Error> {

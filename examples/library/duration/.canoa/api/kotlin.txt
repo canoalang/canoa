@@ -1,0 +1,8 @@
+canoa-api 1 kotlin
+
+module file
+fn age: fun age(path: String): Long?
+
+module text
+fn format: fun format(seconds: Long): String [free]
+fn parse: fun parse(text: String): Result<Long, String> [free]

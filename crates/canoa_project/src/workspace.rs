@@ -75,6 +75,9 @@ pub struct Slot {
     pub(crate) out: MemoSet<OutKey, Result<Output, Diagnostic>>,
 }
 
+/// The texts of the hand-written native files that a module imports by a relative path (FFI4), by workspace path.
+pub type Natives = std::collections::BTreeMap<Box<str>, Arc<str>>;
+
 /// The id of the root `canoa.json`, reserved by `Workspace::new`: a diagnostic of the project and the
 /// CN0001 of a project step always have a file (section 16, CD-architecture-29).
 pub const ROOT: FileId = FileId(FileId::DECLARATION_FILES);
@@ -90,6 +93,7 @@ pub struct Workspace {
     /// The path of each id.
     paths: Arc<Vec<Box<str>>>,
     projects: Arc<FxHashMap<FileId, Arc<str>>>,
+    natives: Arc<Natives>,
     project: Arc<Project>,
     root_folder: Box<str>,
     project_file: ProjectFile,
@@ -167,6 +171,7 @@ impl Workspace {
             ids: Arc::default(),
             paths: Arc::default(),
             projects: Arc::default(),
+            natives: Arc::default(),
             project: Arc::new(Project {
                 packages: Vec::new(),
                 pending_manifests: Vec::new(),
@@ -310,6 +315,15 @@ impl Workspace {
         }
     }
 
+    /// The files of `Snapshot::native_paths` that the host finds. An import of any other one is `module-not-found`.
+    pub fn set_natives(&mut self, natives: Natives) {
+        if *self.natives != natives {
+            self.natives = Arc::new(natives);
+            self.summaries_changed = true;
+            self.changed = true;
+        }
+    }
+
     /// The id stays reserved for the path; the slot becomes empty.
     pub fn remove(&mut self, path: &str) {
         let Some(&file) = self.ids.get(path) else {
@@ -395,6 +409,7 @@ impl Workspace {
             facts: self.facts.clone(),
             names: self.paths.clone(),
             projects: self.projects.clone(),
+            natives: self.natives.clone(),
             unit: self.unit.clone(),
         });
         self.changed = false;
@@ -564,7 +579,13 @@ impl Workspace {
         for &file in &resolved {
             let Some(slot) = slot(file) else { continue };
             let targets = slot.hir.summary.imports.iter().map(|import| {
-                package_import(&slot.path, &import.spec, &self.project.packages, &by_path)
+                match native_import(&slot.path, &import.spec, &self.project.packages) {
+                    Some(None) => ImportTarget::LeavesSource,
+                    Some(Some(path)) if !self.natives.contains_key(path.as_str()) => {
+                        ImportTarget::Missing
+                    }
+                    _ => package_import(&slot.path, &import.spec, &self.project.packages, &by_path),
+                }
             });
             imports[file.0 as usize] = Some(targets.collect());
         }
@@ -749,7 +770,8 @@ impl Workspace {
                 let swift = input.summary.imports.iter().filter_map(|import| {
                     match canoa_check::foreign_specifier(&import.spec) {
                         Some((Target::Swift, module))
-                            if import.cfg == canoa_base::CfgExpr::True =>
+                            if import.cfg == canoa_base::CfgExpr::True
+                                && !module.starts_with('.') =>
                         {
                             Some(Box::from(module))
                         }
@@ -844,6 +866,21 @@ fn owner<'a>(packages: &'a [Package], path: &str) -> Option<(usize, &'a Package)
         .max_by_key(|(_, p)| p.source.len())
 }
 
+/// The workspace path of the native file that `spec` names in the module at `from`: `None` when `spec` names no such
+/// file, and `Some(None)` when the file is outside the source folder. A `ts:` file stays with `tsc`: the generated
+/// module imports it where it is.
+fn native_import(from: &str, spec: &str, packages: &[Package]) -> Option<Option<String>> {
+    let (target, rest) = canoa_check::foreign_specifier(spec)?;
+    if target == Target::Ts {
+        return None;
+    }
+    let path = canoa_ir::relative_specifier(from, rest)?;
+    let source = &owner(packages, from)
+        .map_or(&packages[0], |(_, p)| p)
+        .source;
+    Some(inside(&path, source).then_some(path))
+}
+
 fn package_import(
     from: &str,
     spec: &str,
@@ -923,6 +960,7 @@ pub struct Snapshot {
     names: Arc<Vec<Box<str>>>,
     /// The texts of the `canoa.json` files.
     projects: Arc<FxHashMap<FileId, Arc<str>>>,
+    pub(crate) natives: Arc<Natives>,
     pub(crate) unit: Arc<Unit>,
 }
 
@@ -930,6 +968,18 @@ impl Snapshot {
     /// Index of the package owning this source in the current build unit.
     pub fn package_index(&self, file: FileId) -> Option<usize> {
         owner(&self.project.packages, self.path(file)).map(|(index, _)| index)
+    }
+
+    /// The native files that the modules import by a relative path, for `Workspace::set_natives`.
+    pub fn native_paths(&self) -> std::collections::BTreeSet<String> {
+        (self.unit.files.iter())
+            .filter_map(|&file| self.slot(file))
+            .flat_map(|slot| {
+                (slot.hir.summary.imports.iter()).filter_map(|import| {
+                    native_import(&slot.path, &import.spec, &self.project.packages)?
+                })
+            })
+            .collect()
     }
 
     /// Compiler-resolved target of an import in source summary order.

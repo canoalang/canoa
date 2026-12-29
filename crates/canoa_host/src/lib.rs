@@ -221,6 +221,21 @@ pub fn find_sources(dirs: &[PathBuf]) -> Result<Sources, HostError> {
     })
 }
 
+/// Gives the workspace the native files that its modules import (FFI4). The caller sets the source texts first.
+pub fn load_natives(
+    workspace: &mut canoa_project::Workspace,
+    root: &Path,
+) -> Result<(), HostError> {
+    let mut natives = canoa_project::Natives::new();
+    for path in workspace.snapshot().native_paths() {
+        if let Some(text) = read_text(&root.join(&path))? {
+            natives.insert(path.into(), text);
+        }
+    }
+    workspace.set_natives(natives);
+    Ok(())
+}
+
 fn is_source(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext == "cn" || ext == "canoa")
@@ -261,6 +276,19 @@ pub fn canonical_path(path: &Path) -> Result<Option<PathBuf>, HostError> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(io(path, error)),
     }
+}
+
+/// The path with the symbolic links of its existing part resolved. The rest need not exist yet.
+pub fn real_path(path: &Path) -> PathBuf {
+    // A relative path has no existing part of its own when its first folder is missing.
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    path.ancestors()
+        .find_map(|part| {
+            let rest = path.strip_prefix(part).ok()?;
+            // A path without a rest takes no `/` at its end.
+            Some(tool_path(part).ok()?.join(rest).components().collect())
+        })
+        .unwrap_or_else(|| path.clone())
 }
 
 /// The real path in the form that native tools take: they do not read the `\\?\` form of Windows.
@@ -1089,6 +1117,18 @@ mod tests {
         let plan = plan_writes(&outputs, &before, "../canoa.json", false).unwrap();
         applied(&dir, &plan);
         assert!(dir.join("new/a.cn.ts").is_file());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_real_path_resolves_the_links_before_a_missing_folder() {
+        let dir = folder("real-path");
+        std::fs::create_dir_all(dir.join("deep/er")).unwrap();
+        std::os::unix::fs::symlink("deep/er", dir.join("link")).unwrap();
+        let real = std::fs::canonicalize(&dir).unwrap().join("deep/er");
+        assert_eq!(real_path(&dir.join("link/new/out")), real.join("new/out"));
+        assert_eq!(real_path(&dir.join("link")), real);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -97,6 +97,7 @@ Generated code never uses:
 | `<out>/<p>.kt` | `<base>.<q>` | the module file of the module with path `p` | always |
 | `<out>/cn_rt.kt` | `<base>` | the runtime (section 12) | always |
 | `<out>/cn_rt_async.kt` | `<base>` | the async part of the runtime (section 10) | when a printed file names one of its items (section 12.1) |
+| `<out>/cn_native_<path>.kt` | the package that the file declares | a copy of a hand-written file (`../language/interop.md`, section 5.1, rule 7) | for each file that a module imports with `kotlin:./` |
 | `<out>/cn_rec.kt` | `<base>` | the inline record types of PRJ7 | when a module uses one |
 | `<out>/cn_test.kt` | `<base>` | the start function of the test program (section 5.11) | when `options.tests` is on |
 | `<out>/.canoa-manifest.json` | | the list of written files (PRJ6) | always |

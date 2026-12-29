@@ -65,6 +65,23 @@ pub fn map_tool_errors(
                 diagnostic.span = position(&text, &message.position, tool);
                 ToolPlace::Native(path, text)
             }
+            ToolFile::Generated(path) if built.native_sources.contains_key(&path) => {
+                // The copy has the header line before the text of the user.
+                let (source, text) = &built.native_sources[&path];
+                let header = canoa_ir::header_line(source).len() as u32 + 1;
+                let copy = built.outputs.iter().find(|file| file.path == path);
+                let at = copy.map_or(Span::default(), |file| {
+                    position(&file.text, &message.position, tool)
+                });
+                diagnostic.span = clamp_span(
+                    text,
+                    Span::new(
+                        at.start.saturating_sub(header),
+                        at.end.saturating_sub(header),
+                    ),
+                );
+                ToolPlace::Native(source.clone(), text.clone())
+            }
             ToolFile::Generated(path) => {
                 let root = snapshot.file("canoa.json").expect("reserved root manifest");
                 let source = built.output_sources.get(&path).copied().unwrap_or(root);

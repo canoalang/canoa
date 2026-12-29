@@ -63,7 +63,7 @@ def check_example(binary, example, native, tools, kotlin_lib):
                 run([tools[target], "--enable-native-access=ALL-UNNAMED", "-cp", compiler,
                      "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler", "-no-stdlib", "-no-reflect",
                      "-language-version", "2.2", "-api-version", "2.2", "-Werror", "-jvm-target", "21",
-                     "-cp", library, "-d", classes, *sorted(output.glob("*.kt"))], output)
+                     "-cp", library, "-d", classes, *sorted(output.rglob("*.kt"))], output)
                 actual = run([tools[target], "-cp", str(classes) + os.pathsep + library, "EntryKt"], output)
             else:
                 entry = output / "entry.swift"

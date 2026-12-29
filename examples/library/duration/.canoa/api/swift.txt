@@ -1,0 +1,8 @@
+canoa-api 1 swift
+
+module file
+fn age: @MainActor public func age(_ path: String) -> Int?
+
+module text
+fn format: nonisolated public func format(_ seconds: Int) -> String [free]
+fn parse: nonisolated public func parse(_ text: String) -> CnResult<Int, String> [free]

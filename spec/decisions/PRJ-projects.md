@@ -101,6 +101,8 @@ A Canoa **package** is a folder with a `canoa.json` and a source folder. A packa
 
 A dependency writes no output folder of its own. Its generated sources go where those of the root package of its build unit go: into the output folder of that package for the target, or into memory under Vite and Bun (PRJ2). A library is a package without an entry module (MOD3). A library that is the root package of its build unit writes its generated sources where PRJ1 and PRJ2 put those of every package. A library lists the targets that it promises, and `canoa check` checks it for all of them.
 
+A package can hold hand-written native files in its source folder, and its modules import them by a relative path (FFI4). They go into the build unit of the user with its modules.
+
 A dependency cycle is an error.
 
 A native project with no Canoa code of its own uses a library in the same way: it has a `canoa.json` with the dependency, and the `public` declarations of the library are its native API.

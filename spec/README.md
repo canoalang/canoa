@@ -134,7 +134,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/grammar.md
 
-53 chapter decisions, `CD-grammar-n`. Full rules: [language/grammar.md, "13. Chapter decisions"](language/grammar.md#13-chapter-decisions).
+54 chapter decisions, `CD-grammar-n`. Full rules: [language/grammar.md, "13. Chapter decisions"](language/grammar.md#13-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -191,6 +191,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-grammar-51 | 3.6 | An identifier `r` or `b` followed at once by `"` is one `STRING_LIT` ... |
 | CD-grammar-52 | 5.4, 5.7 | The Name `where` after a `fn` signature on its line is the parser error `where-clause`, and `where` after the expression that follows `of` in the head of a `for` is the parser error `for-where`; ... |
 | CD-grammar-53 | 3.4, 5.4, 5.8 | `from` directly before the name of a variant is the mark of CD-types-87; the checker judges the quoted name of a field in a record literal |
+| CD-grammar-54 | 3.4, 5.4 | [next] `from` and a `STRING_LIT` after a `fn` signature are the node `ExternFile` of the file form ... |
 
 ### language/types-and-checking.md
 
@@ -462,7 +463,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 
 ### language/interop.md
 
-52 chapter decisions, `CD-interop-n`. Full rules: [language/interop.md, "15. Chapter decisions"](language/interop.md#15-chapter-decisions).
+54 chapter decisions, `CD-interop-n`. Full rules: [language/interop.md, "15. Chapter decisions"](language/interop.md#15-chapter-decisions).
 
 | ID | Section | In short |
 | --- | --- | --- |
@@ -518,6 +519,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-interop-50 | 3.8 | An `extern fn` in an `impl` is the error `extern-in-impl` (the proposal of O16) |
 | CD-interop-51 | 7.2, 7.3 | Two imports of one name, or an import and a declaration, in `#if` branches with disjoint sets are legal: functions and bindings with equal signatures, types with one declaration, foreign names always ... |
 | CD-interop-52 | 6.5, 9.5 | Native code never changes the content of a `Bytes` that it gave to Canoa or got from Canoa: the type is shared |
+| CD-interop-53 | 5.1 | A relative `rust:`, `swift:` or `kotlin:` specifier names a hand-written file of the package ... |
+| CD-interop-54 | 3.11 | [next] An `extern fn` can name its hand-written file with `from` and a path with no extension ... |
 
 ### language/prelude-and-std.md
 

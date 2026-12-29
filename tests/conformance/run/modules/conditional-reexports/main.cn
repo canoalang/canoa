@@ -10,7 +10,7 @@ export fn main() {
     print(store.webOnly)
   } #else {
     print(store.nativeKey(entry))
-    #if (linux || jvm) {
+    #if (linux || macos || jvm) {
       print(store.systemName)
     }
   }

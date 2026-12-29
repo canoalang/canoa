@@ -317,7 +317,15 @@ impl Server {
                     );
                     return Vec::new();
                 }
+                let before = self.workspace.snapshot().native_paths();
                 self.workspace.set_text(&path, Arc::from(text));
+                // The edit can import a native file that no module imported before.
+                if self.workspace.snapshot().native_paths() != before
+                    && let Some(root) = session::file_path(&self.root)
+                    && let Err(error) = canoa_host::load_natives(&mut self.workspace, &root)
+                {
+                    canoa_host::lsp_log(&error.to_string());
+                }
             }
             if let Some(version) = version {
                 self.open.insert(path, version);
@@ -1273,6 +1281,9 @@ fn load_workspace(server: &mut Server) -> Result<(Vec<PathBuf>, Vec<PathBuf>), S
     }
     server.sync_disk(files);
     server.mark_invalid_disk(invalid);
+    if let Err(error) = canoa_host::load_natives(&mut server.workspace, &root) {
+        canoa_host::lsp_log(&error.to_string());
+    }
     let flat = snapshot
         .project()
         .packages

@@ -8,7 +8,7 @@ Three levels (G5). Level 2 and 3 code is marked by its spelling (`extern`, a for
 
 ## FFI2 — `extern fn` and `extern type`
 
-`extern fn` declares a function that is written in the target language. It has two forms.
+`extern fn` declares a function that is written in the target language. It has two forms in 0.1, and a third one is [next].
 
 **Host form**, no body: `extern fn deviceName(): string`. The function is written by hand in the host project, one time for each target that the build unit builds:
 
@@ -40,6 +40,8 @@ The name of a host-form extern is unique in a build unit. An extern of a depende
 - The function around inline Swift text is `@MainActor` (ASY3).
 - A target with no inline text uses the host form.
 
+**File form [next]**, a path after the signature: `extern fn changedAt(path: string): Result<int, Error> from "./file"`. Each target that has no inline text takes the function from the hand-written file with its own extension: `file.ts`, `file.rs`, `file.swift` or `file.kt`. The function has the name and the native signature that a host function has, and the check line is the one of the host form. The file belongs to the package that declares the extern, so a library can use this form (`../language/interop.md`, section 3.11).
+
 **Where it exists.** An extern that must not exist on a target is declared inside `#if`. Each declaration has the set of build configurations in which it exists; a use outside that set, on a configured target, is a normal error of `canoa check`. There is no other "unavailable" rule.
 
 **Parameters and effects.**
@@ -51,7 +53,7 @@ The name of a host-form extern is unique in a build unit. An extern of a depende
 
 **`extern type`.** ``extern type Name { ts`HTMLElement` swift`UIView` }`` gives a Canoa name to a native type; a use on a configured target with no entry is an error in `canoa check`. A value of an `extern type` is a reference: it has no copy function, no derived equality and no `Json`.
 
-**Why.** A check line at the top level of a TypeScript module is an expression that names an import. MOD8 and VAL8 forbid that, so that import cycles are safe. `host.ts` often imports Canoa modules (FFI8), so the cycle is the usual case; a host function written as `export const f = () => ...` then failed with "cannot access before initialization". The inline text is an expression because a body `Date.now()` returns nothing in TypeScript, and ERR5 needs an expression to wrap. The function around inline Swift text is `@MainActor` because UIKit calls need the main actor. A Swift function reference drops its argument labels. So the earlier Swift check line `let _: (String, [String]) -> Bool = share` accepted a host function with labels, which FFI9, rule 1 forbids. Each generated call then failed with "missing argument labels", and nothing failed when no code called the extern. A call in the form of a generated call is an error at the check function. The call stands after `return`: without it, a host function with a result passed the check of a `void` extern with a warning, or with no warning when it is `@discardableResult` (Swift 6.4.2). A TypeScript file saw only the wrapper `cn_x_readSetting` of an exported host-form extern, and a re-export of `readSetting` in a third module named an export that the declaring module did not have.
+**Why.** A check line at the top level of a TypeScript module is an expression that names an import. MOD8 and VAL8 forbid that, so that import cycles are safe. `host.ts` often imports Canoa modules (FFI8), so the cycle is the usual case; a host function written as `export const f = () => ...` then failed with "cannot access before initialization". The inline text is an expression because a body `Date.now()` returns nothing in TypeScript, and ERR5 needs an expression to wrap. The function around inline Swift text is `@MainActor` because UIKit calls need the main actor. A Swift function reference drops its argument labels. So the earlier Swift check line `let _: (String, [String]) -> Bool = share` accepted a host function with labels, which FFI9, rule 1 forbids. Each generated call then failed with "missing argument labels", and nothing failed when no code called the extern. A call in the form of a generated call is an error at the check function. The call stands after `return`: without it, a host function with a result passed the check of a `void` extern with a warning, or with no warning when it is `@discardableResult` (Swift 6.4.2). A TypeScript file saw only the wrapper `cn_x_readSetting` of an exported host-form extern, and a re-export of `readSetting` in a third module named an export that the declaring module did not have. The file form exists because a function with one name and one signature on four targets otherwise needs four foreign imports and four raw entries that repeat its name, and a library has no host files (PRJ4).
 
 ## FFI3 — Raw target text [0.1] and [later]
 
@@ -79,7 +81,8 @@ A foreign import adds the native import to the generated file of its target, wit
 - `import { document, window, console } from "ts:global"` (the DOM and the other global names);
 - `import "swift:Foundation"`;
 - `import { File } from "kotlin:java.io"`;
-- `import { HashMap } from "rust:std::collections"`.
+- `import { HashMap } from "rust:std::collections"`;
+- `import { read } from "rust:./file.rs"`, `import { read } from "kotlin:./file.kt"` and `import "swift:./file.swift"`: a hand-written file in the source folder of the package. The build writes a copy of it into the output folder (`../language/interop.md`, section 5.1, rule 7).
 
 In 0.1 a name from a foreign import can be used in raw text, in the entries of an `extern type`, and, for a `ts:` import, as a foreign value (FFI5a).
 

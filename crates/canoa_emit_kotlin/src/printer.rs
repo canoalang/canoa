@@ -59,13 +59,18 @@ pub(crate) fn print_module(ir: &FileIr, options: &EmitOptions) -> (OutputFile, u
     }
     printer.imports(&mut w);
     for import in &ir.foreign_imports {
+        let file = options.native_file(&ir.source.file, &import.spec);
+        let from = match file.map_or(&import.spec, |file| &file.module) {
+            package if package.is_empty() => String::new(),
+            package => format!("{package}."),
+        };
         for name in &import.names {
             let canoa_ir::ForeignForm::Named(native) = &name.form else {
                 continue;
             };
             w.newline();
             w.mapped(import.origin, |w| {
-                w.text(&format!("import {}.{native}", import.spec));
+                w.text(&format!("import {from}{native}"));
                 if *native != name.local {
                     w.text(&format!(" as {}", name.local));
                 }

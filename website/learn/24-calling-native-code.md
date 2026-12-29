@@ -471,7 +471,80 @@ false
 The compiler copies the text of a raw block into the output file of that target and changes
 nothing. Only native text sees the names in it.
 
-This example also shows when **not** to do it: the function is plain arithmetic, and in Canoa it
+When the helpers grow, move them into files of their own and import them by a relative path. The
+editor then helps you with the native code. Each target has its form:
+
+<!-- test: shell -->
+```sh
+mkdir -p size/src && cd size
+```
+
+<!-- test: write canoa.json -->
+```json
+{
+  "name": "size",
+  "src": "src",
+  "main": "main.cn",
+  "targets": {
+    "ts": { "platform": "node" },
+    "rust": {}
+  }
+}
+```
+
+<!-- test: write src/size.ts -->
+```ts
+import { statSync } from "node:fs";
+
+export function sizeOf(path: string): number {
+  return statSync(path).size;
+}
+```
+
+<!-- test: write src/size.rs -->
+```rust
+pub fn size_of(path: &str) -> std::io::Result<i64> {
+    Ok(std::fs::metadata(path)?.len() as i64)
+}
+```
+
+<!-- test: write src/main.cn -->
+```canoa
+import { sizeOf } from "ts:./size.ts"
+import { size_of } from "rust:./size.rs"
+
+extern fn fileSize(path: string): Result<int, Error> {
+  ts`sizeOf(path)`
+  rust`size_of(path)`
+}
+
+export fn main() {
+  print((fileSize("src/size.ts").ok() ?? 0) > 0)
+  print(fileSize("nothing").ok())
+}
+```
+
+<!-- test: shell -->
+```sh
+canoa run --target ts
+canoa run --target rust
+cd ..
+```
+
+<!-- test: stdout -->
+```text
+true
+null
+true
+null
+```
+
+For the other two targets write `import "swift:./size.swift"`, which names no function because all
+Swift files are one module, and `import { sizeOf } from "kotlin:./size.kt"`, which finds the
+`package` line of the file. This works in a package that others use too: the
+[library example](../../examples/library/README.md) has such a file for each target.
+
+The raw block above also shows when **not** to write native code: the function is plain arithmetic, and in Canoa it
 is ten lines that you write once. Use raw blocks for what only the platform can do.
 
 ## Native objects
@@ -926,12 +999,12 @@ the Canoa compiler.
 
 Which form should you choose?
 
-| | Text in the `.cn` file | Host file |
-| --- | --- | --- |
-| good for | one short expression | code that the app has already, or longer code |
-| works in `canoa run` and `canoa test` | yes | no |
-| works in a package that others use | yes | each app must write the functions |
-| editor help for the native code | no | yes |
+| | Text in the `.cn` file | Imported native file | Host file |
+| --- | --- | --- | --- |
+| good for | one short expression | longer code | code that the app has already |
+| works in `canoa run` and `canoa test` | yes | yes | no |
+| works in a package that others use | yes | yes | each app must write the functions |
+| editor help for the native code | no | yes | yes |
 
 You can mix them: a declaration with entries for two targets uses the host file on the others.
 
@@ -1049,6 +1122,7 @@ Canoa checks the types, the numbers and the absent values. The rest is up to you
 | ``extern type Name { ts`...` rust`...` }`` | a native type, held by reference |
 | `ts`, `rust`, `swift` or `kotlin` and three back quotes | a raw block: native declarations |
 | `import { A } from "rust:a::b"` | a native import for the native text |
+| `import { f } from "rust:./file.rs"` | a native file of the package; also `ts:`, `kotlin:`, and `import "swift:./file.swift"` |
 | `canoa check --compile` | let the target compilers check the text |
 
 | Code | Reason |

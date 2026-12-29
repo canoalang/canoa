@@ -135,6 +135,8 @@ impl Snapshot {
             if *target != configuration.target {
                 continue;
             }
+            // A file of the package goes into the scratch host with its module.
+            let own = spec.starts_with("./") || spec.starts_with("../");
             let needs = match target {
                 Target::Ts => {
                     let package = self.package_index(file)?;
@@ -149,8 +151,9 @@ impl Snapshot {
                         .find(|config| config.target == Target::Ts)
                         .and_then(|config| config.platforms.first())
                         == Some(&Platform::Node);
-                    spec.starts_with("./") || spec.starts_with("../") || !node
+                    !node
                 }
+                _ if own => false,
                 Target::Rust => !matches!(
                     spec.split("::").next().unwrap_or(spec),
                     "std" | "core" | "alloc"
@@ -173,6 +176,14 @@ impl Snapshot {
 }
 
 impl ScratchPlan {
+    /// `EmitOptions::root` of the scratch host: the way from its generated folder to the folder of `canoa.json`.
+    pub fn root(&self) -> Box<str> {
+        match self.target {
+            Target::Ts => "../../../..".into(),
+            _ => "".into(),
+        }
+    }
+
     pub fn generated_folder(&self) -> &'static str {
         match self.target {
             Target::Ts => "out",
@@ -431,7 +442,10 @@ mod tests {
     #[test]
     fn host_dependency_rules_read_declarations_and_imports_only() {
         for (target, import, needs) in [
-            (Target::Ts, "ts:./host.ts", true),
+            (Target::Ts, "ts:./host.ts", false),
+            (Target::Rust, "rust:./host.rs", false),
+            (Target::Swift, "swift:./host.swift", false),
+            (Target::Kotlin, "kotlin:./host.kt", false),
             (Target::Ts, "ts:node:fs", false),
             (Target::Rust, "rust:serde", true),
             (Target::Rust, "rust:std::ffi", false),

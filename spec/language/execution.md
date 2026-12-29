@@ -1387,9 +1387,10 @@ A test that prints a line equal to its own protocol line confuses step 3; the do
 A test cannot run in the scratch host when its module needs hand-written host files (MOD4). A module **needs the host project** on a target when the module, or a module that it imports directly or through other imports, holds one of these for that target (MOD4):
 
 1. an `extern fn` that exists on the target (FFI2, `#if`) and has no inline text for it, so that the target uses the host form;
-2. a `ts:` import with a relative specifier (`ts:./host.ts`), which names a hand-written file of the host project;
-3. any `ts:` import, when the `ts` platform of the package is not `node` (PRJ1), because the TypeScript scratch host runs on Node. The DOM case, a `ts:global` import in a package whose `ts` platform is `browser`, is one case of it;
-4. a foreign import of a native package that the scratch host does not hold: on Rust a crate other than `std`, `core` and `alloc`; on Swift a module other than `Swift`, `Foundation` and `Dispatch`; on Kotlin a package outside `kotlin.*` and `java.*`.
+2. any `ts:` import, when the `ts` platform of the package is not `node` (PRJ1), because the TypeScript scratch host runs on Node. The DOM case, a `ts:global` import in a package whose `ts` platform is `browser`, is one case of it;
+3. a foreign import of a native package that the scratch host does not hold: on Rust a crate other than `std`, `core` and `alloc`; on Swift a module other than `Swift`, `Foundation` and `Dispatch`; on Kotlin a package outside `kotlin.*` and `java.*`.
+
+A foreign import with a relative specifier names a file of the package (`interop.md`, section 5.1, rules 4 and 7), so point 3 does not hold for it.
 
 When the `ts` platform is `node`, an npm package, a `node:` module and `ts:global` need nothing: the scratch host stands inside the folder of the package, so Node finds the `node_modules` of the package.
 

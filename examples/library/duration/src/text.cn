@@ -1,0 +1,80 @@
+// The largest number of one part, so that no text can overflow the sum.
+const LIMIT: int = 1_000_000
+
+fn unitSeconds(unit: string): int? {
+  return match (unit) {
+    "h" => 3600,
+    "m" => 60,
+    "s" => 1,
+    _ => null,
+  }
+}
+
+fn partSeconds(part: string): int? {
+  const digits = part.slice(0, -1)
+  const seconds = unitSeconds(part.slice(-1))
+  const amount = int.parse(digits)
+  if (seconds == null || amount == null || amount < 0 || amount > LIMIT) {
+    return null
+  }
+  return amount * seconds
+}
+
+/// The seconds of a text such as "1h 30m". The parts are added, in any order.
+public fn parse(text: string): Result<int, string> {
+  let total = 0
+  for (const part of text.trim().split(" ")) {
+    const seconds = partSeconds(part)
+    if (seconds == null) {
+      return .Err(`"${part}" is not a duration such as 5m`)
+    }
+    total += seconds
+  }
+  return .Ok(total)
+}
+
+/// The shortest text of a number of seconds: 5400 is "1h 30m".
+public fn format(seconds: int): string {
+  if (seconds < 0) {
+    return `-${format(-seconds)}`
+  }
+  let parts: string[] = []
+  const hours = seconds.div(3600)
+  const minutes = seconds.div(60) % 60
+  const rest = seconds % 60
+  if (hours > 0) {
+    parts.push(`${hours}h`)
+  }
+  if (minutes > 0) {
+    parts.push(`${minutes}m`)
+  }
+  if (rest > 0 || parts.length == 0) {
+    parts.push(`${rest}s`)
+  }
+  return parts.join(" ")
+}
+
+test "parse adds the parts" {
+  assertEqual(parse("1h 30m"), .Ok(5400))
+  assertEqual(parse(" 45s "), .Ok(45))
+}
+
+test "parse names the part that is wrong" {
+  for (const bad of ["", "5", "h", "-5m", "5d", "1.5h", "9999999999999999h", "5é"]) {
+    assertEqual(parse(bad), .Err(`"${bad}" is not a duration such as 5m`))
+  }
+  assertEqual(parse("1h soon"), .Err("\"soon\" is not a duration such as 5m"))
+}
+
+test "format leaves out the parts that are zero" {
+  assertEqual(format(0), "0s")
+  assertEqual(format(3600), "1h")
+  assertEqual(format(3661), "1h 1m 1s")
+  assertEqual(format(-90), "-1m 30s")
+}
+
+test "parse reads what format writes" {
+  for (const seconds of [0, 59, 60, 3599, 3600, 86_399, 360_000]) {
+    assertEqual(parse(format(seconds)), .Ok(seconds))
+  }
+}

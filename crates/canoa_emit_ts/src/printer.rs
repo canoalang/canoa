@@ -820,22 +820,8 @@ fn foreign_imports(
 ) -> Vec<(bool, String, Origin)> {
     let mut lines = Vec::new();
     for import in imports {
-        let specifier = if import.spec.starts_with("./") || import.spec.starts_with("../") {
-            let mut path: Vec<_> = source.split('/').collect();
-            path.pop();
-            for part in import.spec.split('/') {
-                match part {
-                    "." => {}
-                    ".." if path.last().is_some_and(|last| *last != "..") => {
-                        path.pop();
-                    }
-                    part => path.push(part),
-                }
-            }
-            specifier(&path.join("/"))
-        } else {
-            import.spec.to_string()
-        };
+        let specifier = canoa_ir::relative_specifier(source, &import.spec)
+            .map_or_else(|| import.spec.to_string(), |path| specifier(&path));
         for type_only in [false, true] {
             let word = if type_only { "type " } else { "" };
             let mut named: Vec<(&str, &str)> = Vec::new();

@@ -10,13 +10,15 @@ use canoa_check::{
     SigPlace, Signatures, Vis, check, fact_warnings, refine_ts_rows, sig_diagnostic, solve_facts,
 };
 use canoa_ir::{
-    EmitOptions, FileIr, LowerOptions, ModuleMeta, Output, OutputFile, SourceInfo, SpanMap,
+    EmitOptions, FileIr, LowerOptions, ModuleMeta, NativeFile, Output, OutputFile, SourceInfo,
+    SpanMap,
 };
 use canoa_lower::{LowerConfig, branches, caps, legalize, lower};
 use canoa_syntax::Parse;
 
 use crate::internal::{catch, declaration_error, error_types, validated};
 use crate::json::map_file;
+use crate::project::inside;
 use crate::workspace::{CheckKey, FactsKey, IrKey, OutKey, ROOT, Slot, Solved, module_path};
 use crate::{Snapshot, TargetConfig, target_name};
 
@@ -74,6 +76,8 @@ pub struct Built {
     pub irs: Vec<(FileId, Vec<LowerConfig>, Arc<FileIr>)>,
     /// For `Emit`: the module files and the project files, sorted by path, relative to the output folder.
     pub outputs: Vec<OutputFile>,
+    /// The outputs that are copies of hand-written native files: the workspace path and the text of each one.
+    pub native_sources: FxHashMap<Box<str>, (Box<str>, Arc<str>)>,
     /// Source identity for each generated output, including root-owned project files.
     pub output_sources: FxHashMap<Box<str>, FileId>,
     /// For `Emit`: files of the tool folder `.canoa/`, relative to it (the recorded API, the span maps of Rust and Kotlin,
@@ -111,6 +115,7 @@ impl Snapshot {
             irs: Vec::new(),
             outputs: Vec::new(),
             output_sources: FxHashMap::default(),
+            native_sources: FxHashMap::default(),
             tool_files: Vec::new(),
         };
         // Point 1: the files.
@@ -353,6 +358,7 @@ impl Snapshot {
             .skip(1)
             .map(|p| (p.dir.clone(), p.name.clone()))
             .collect();
+        emit.native_files = self.native_files(target, &irs);
         // Point 12: step 6.
         let printed = par_map(threads, &irs, |lowered| {
             let key = OutKey {
@@ -446,6 +452,16 @@ impl Snapshot {
                 .output_sources
                 .extend(project.iter().map(|file| (file.path.clone(), ROOT)));
             built.outputs.extend(project);
+            for file in &emit.native_files {
+                let text = self.natives[&file.source].clone();
+                built.outputs.push(OutputFile {
+                    path: file.path.clone(),
+                    text: format!("{}\n{text}", canoa_ir::header_line(&file.source)),
+                    map: SpanMap::default(),
+                    type_text: Vec::new(),
+                });
+                (built.native_sources).insert(file.path.clone(), (file.source.clone(), text));
+            }
         }
         self.finish(built)
     }
@@ -505,6 +521,66 @@ impl Snapshot {
         built.outputs.sort_by(|a, b| a.path.cmp(&b.path));
         built.tool_files.sort_by(|a, b| a.path.cmp(&b.path));
         built
+    }
+
+    /// The hand-written files that `irs` import on `target`, with their places in the output (FFI4).
+    fn native_files(&self, target: Target, irs: &[Lowered<'_>]) -> Vec<NativeFile> {
+        let sources: std::collections::BTreeSet<String> = irs
+            .iter()
+            .flat_map(|lowered| {
+                let imports = lowered.ir.foreign_imports.iter();
+                imports
+                    .filter(|import| import.target == target && target != Target::Ts)
+                    .filter_map(|import| {
+                        canoa_ir::relative_specifier(&lowered.ir.source.file, &import.spec)
+                    })
+            })
+            .filter(|source| self.natives.contains_key(source.as_str()))
+            .collect();
+        let extension = match target {
+            Target::Ts => return Vec::new(),
+            Target::Rust => "rs",
+            Target::Swift => "swift",
+            Target::Kotlin => "kt",
+        };
+        let mut names = FxHashSet::default();
+        sources
+            .into_iter()
+            .map(|source| {
+                let package = (self.project.packages.iter().enumerate())
+                    .filter(|(_, package)| inside(&source, &package.source))
+                    .max_by_key(|(_, package)| package.source.len());
+                let (index, package) = package.expect("a native file is in a source folder");
+                let local = source[package.source.len()..].trim_start_matches('/');
+                let local = local
+                    .strip_suffix(&format!(".{extension}"))
+                    .unwrap_or(local);
+                let owner = if index == 0 { "" } else { &package.name };
+                // One flat name: the file names of a Swift module are unique, and so are the Rust modules of a crate root.
+                let base: String = format!(
+                    "cn_native_{owner}{}{local}",
+                    if index == 0 { "" } else { "_" }
+                )
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                .collect();
+                let mut name = base.clone();
+                let mut count = 1;
+                while !names.insert(name.clone()) {
+                    count += 1;
+                    name = format!("{base}_{count}");
+                }
+                NativeFile {
+                    path: format!("{name}.{extension}").into(),
+                    module: match target {
+                        Target::Rust => name.into(),
+                        Target::Kotlin => kotlin_package(&self.natives[source.as_str()]).into(),
+                        _ => "".into(),
+                    },
+                    source: source.into(),
+                }
+            })
+            .collect()
     }
 
     pub(crate) fn unit_slots(&self) -> Vec<(FileId, &Slot)> {
@@ -824,6 +900,43 @@ impl Snapshot {
             ..emit.clone()
         }
     }
+}
+
+/// The package that a Kotlin file declares; empty for the default package. Only comments and annotations of the file
+/// come before it.
+fn kotlin_package(text: &str) -> String {
+    let mut rest = text;
+    let mut depth = 0;
+    while let Some(next) = rest.chars().next() {
+        if rest.starts_with("/*") {
+            depth += 1;
+            rest = &rest[2..];
+        } else if depth > 0 && rest.starts_with("*/") {
+            depth -= 1;
+            rest = &rest[2..];
+        } else if depth > 0 || next.is_whitespace() || next == ';' {
+            rest = &rest[next.len_utf8()..];
+        } else if rest.starts_with("//") || next == '@' || rest.starts_with("#!") {
+            // ponytail: an annotation of the file takes one line; read its brackets when a file needs more.
+            rest = rest.split_once('\n').map_or("", |(_, rest)| rest);
+        } else {
+            let line = rest.lines().next().unwrap_or("");
+            let name = line
+                .strip_prefix("package")
+                .filter(|name| name.starts_with([' ', '\t']));
+            let end = |name: &str| {
+                name.find("//")
+                    .into_iter()
+                    .chain(name.find("/*"))
+                    .chain(name.find(';'))
+                    .min()
+            };
+            return name
+                .map(|name| name[..end(name).unwrap_or(name.len())].trim().to_string())
+                .unwrap_or_default();
+        }
+    }
+    String::new()
 }
 
 fn place_file(place: SigPlace) -> FileId {
@@ -1166,5 +1279,146 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["src/a.cn.ts"]
         );
+    }
+
+    /// `rust:./x.rs` and its two sisters: the copy in the output, the import that reaches it, and the errors of a path.
+    #[test]
+    fn native_files_go_into_the_output_with_their_module() {
+        let mut workspace = Workspace::new(1);
+        let targets = r#""targets": {"rust": {}, "swift": {"module": "App"}, "kotlin": {"platform": "jvm", "package": "app"}}"#;
+        workspace.set_text(
+            "canoa.json",
+            Arc::from(format!(
+                r#"{{"dependencies": {{"lib": "deps/lib"}}, {targets}}}"#
+            )),
+        );
+        workspace.set_text(
+            "deps/lib/canoa.json",
+            Arc::from(format!(r#"{{"name": "lib", {targets}}}"#)),
+        );
+        let source = "import { one } from \"rust:./one.rs\"\nimport \"swift:./one.swift\"\nimport { one } from \"kotlin:./one.kt\"\nexport extern fn first(): int { rust`one()` swift`one()` kotlin`one()` }\n";
+        workspace.set_text("deps/lib/src/a.cn", Arc::from(source));
+        workspace.set_text("src/b/c.cn", Arc::from(source.replace("first", "second")));
+        let main = workspace.set_text(
+            "src/main.cn",
+            Arc::from("import { first } from \"lib/a\"\nimport { second } from \"./b/c\"\nexport fn main() { print(first() + second()) }\n"),
+        );
+        let snapshot = workspace.snapshot();
+        let paths = snapshot.native_paths();
+        assert_eq!(paths.len(), 6, "{paths:?}");
+        let missing = snapshot.build(&request(Goal::Check)).diagnostics;
+        assert_eq!(
+            missing.iter().filter(|(_, d)| d.code == Code(2201)).count(),
+            6
+        );
+
+        let natives: crate::Natives = (paths.iter())
+            .map(|path| {
+                let text = if path.ends_with(".kt") {
+                    "/* package no */ package a.b // c\n"
+                } else {
+                    "//! x\n"
+                };
+                (path.as_str().into(), Arc::from(text))
+            })
+            .collect();
+        workspace.set_natives(natives);
+        let snapshot = workspace.snapshot();
+        for (target, names, import) in [
+            (
+                Target::Rust,
+                ["cn_native_b_one.rs", "cn_native_lib_one.rs"],
+                "use crate::cn_native_b_one::one;",
+            ),
+            (
+                Target::Swift,
+                ["cn_native_b_one.swift", "cn_native_lib_one.swift"],
+                "",
+            ),
+            (
+                Target::Kotlin,
+                ["cn_native_b_one.kt", "cn_native_lib_one.kt"],
+                "import a.b.one\n",
+            ),
+        ] {
+            let built = snapshot.build(&request(Goal::Emit {
+                target,
+                platform: None,
+                emit: EmitOptions::default(),
+            }));
+            assert_eq!(built.diagnostics, Vec::new());
+            let copies = built
+                .outputs
+                .iter()
+                .filter(|file| file.path.starts_with("cn_native"));
+            assert_eq!(
+                copies.clone().map(|file| &*file.path).collect::<Vec<_>>(),
+                names
+            );
+            for file in copies {
+                assert!(canoa_ir::is_header_line(file.text.lines().next().unwrap()));
+            }
+            let module = (built.outputs.iter())
+                .find(|file| file.text.contains("econd()"))
+                .unwrap();
+            assert!(module.text.contains(import), "{}", module.text);
+            assert!(!module.text.contains("./one"), "{}", module.text);
+        }
+
+        workspace.set_text(
+            "src/main.cn",
+            Arc::from("import { x } from \"rust:../x.rs\"\nexport fn main() {}\n"),
+        );
+        let found = workspace
+            .snapshot()
+            .build(&request(Goal::Check))
+            .diagnostics;
+        assert!(
+            found
+                .iter()
+                .any(|(file, d)| *file == main && d.code == Code(2202)),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn two_native_paths_with_one_flat_name_stay_two_files() {
+        let mut workspace = Workspace::new(1);
+        workspace.set_text("canoa.json", Arc::from(r#"{"targets": {"rust": {}}}"#));
+        workspace.set_text(
+            "src/main.cn",
+            Arc::from("import { x } from \"rust:./a_b.rs\"\nimport { y } from \"rust:./a/b.rs\"\nextern fn z(): int { rust`x() + y()` }\nexport fn main() { print(z()) }\n"),
+        );
+        workspace.set_natives(
+            ["src/a_b.rs", "src/a/b.rs"]
+                .map(|path| (path.into(), Arc::from("")))
+                .into(),
+        );
+        let built = workspace.snapshot().build(&request(Goal::Emit {
+            target: Target::Rust,
+            platform: None,
+            emit: EmitOptions::default(),
+        }));
+        let paths: Vec<_> = built.outputs.iter().map(|file| &*file.path).collect();
+        assert!(
+            paths.contains(&"cn_native_a_b.rs") && paths.contains(&"cn_native_a_b_2.rs"),
+            "{paths:?}"
+        );
+    }
+
+    #[test]
+    fn the_package_of_a_kotlin_file_is_read_after_its_comments() {
+        for (text, package) in [
+            ("package a.b\n", "a.b"),
+            (
+                "#!/usr/bin/env kotlin\n// package no\n@file:Suppress(\"x\")\n\npackage a.b; import c\n",
+                "a.b",
+            ),
+            ("/* a /* package no */ */ package a /* b */\n", "a"),
+            ("fun packageName() = 1\npackage no\n", ""),
+            ("", ""),
+        ] {
+            assert_eq!(kotlin_package(text), package, "{text}");
+        }
     }
 }

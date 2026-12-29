@@ -112,6 +112,7 @@ The runtime uses the C library only through private wrappers, one `#if` branch p
 | File | Content | Written |
 | --- | --- | --- |
 | `cn_rt.swift` | the runtime parts that the build unit uses (section 12) | always |
+| `cn_native_<path>.swift` | a copy of a hand-written file (`../language/interop.md`, section 5.1, rule 7) | for each file that a module imports with `swift:./` |
 | `cn_rec.swift` | the inline record types of PRJ7 with their derived items and JSON codecs | always; only the head line when the build unit has none |
 | `cn_test.swift` | the test program (section 5.11) | in a test build only |
 | `.canoa-manifest.json` | the list of written files (PRJ7) | always |

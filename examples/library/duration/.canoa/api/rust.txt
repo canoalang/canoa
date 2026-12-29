@@ -1,0 +1,8 @@
+canoa-api 1 rust
+
+module file
+fn age: pub fn age(path: &str) -> ::std::option::Option<i64>
+
+module text
+fn format: pub fn format(seconds: i64) -> String [free]
+fn parse: pub fn parse(text: &str) -> ::std::result::Result<i64, String> [free]

@@ -252,9 +252,14 @@ fn single_project(target: Target, case: &Printed) -> Result<Vec<OutputFile>, Str
             if &*file.path == "Cargo.toml" {
                 file.text = CARGO_TOML.into();
             } else if &*file.path == "src/main.rs" {
+                let host = if case.host.is_empty() {
+                    ""
+                } else {
+                    "mod host;\n"
+                };
                 file.text = file
                     .text
-                    .replace("include!", "#![deny(warnings)]\nmod host;\ninclude!");
+                    .replace("include!", &format!("#![deny(warnings)]\n{host}include!"));
             }
         }
     }

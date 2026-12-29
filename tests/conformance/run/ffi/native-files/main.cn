@@ -1,0 +1,40 @@
+// Hand-written files of the package on each target (interop, section 5.1, rule 7).
+import { twice } from "ts:./lib/native.ts"
+import { twice as rust_twice, Counter } from "rust:./lib/native.rs"
+import "swift:./lib/native.swift"
+import { twice as kotlinTwice, Counter as KotlinCounter } from "kotlin:./lib/native.kt"
+import { half } from "./lib/half"
+
+extern fn double(x: int): int {
+  ts`twice(x)`
+  rust`rust_twice(x)`
+  swift`twice(x)`
+  kotlin`kotlinTwice(x)`
+}
+
+extern type Count {
+  ts`{ n: number }`
+  rust`std::rc::Rc<Counter>`
+  swift`Counter`
+  kotlin`KotlinCounter`
+}
+extern fn count(): Count {
+  ts`{ n: 0 }`
+  rust`std::rc::Rc::new(Counter::default())`
+  swift`Counter()`
+  kotlin`KotlinCounter()`
+}
+extern fn add(count: Count): int {
+  ts`++count.n`
+  rust`count.add()`
+  swift`count.add()`
+  kotlin`count.add()`
+}
+
+export fn main() {
+  print(double(21))
+  const c = count()
+  print(add(c) + add(c))
+  print(half(8).ok() ?? -1)
+  print(half(7).ok() ?? -1)
+}

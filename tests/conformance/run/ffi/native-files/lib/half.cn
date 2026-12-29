@@ -1,0 +1,11 @@
+import { half as tsHalf } from "ts:./native.ts"
+import { half as rust_half } from "rust:./native.rs"
+import "swift:./native.swift"
+import { half as kotlinHalf } from "kotlin:./native.kt"
+
+export extern fn half(x: int): Result<int, Error> {
+  ts`tsHalf(x)`
+  rust`rust_half(x)`
+  swift`nativeHalf(x)`
+  kotlin`kotlinHalf(x)`
+}

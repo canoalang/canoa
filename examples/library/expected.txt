@@ -1,0 +1,6 @@
+1h 30m = 5400s = 1h 30m
+90m = 5400s = 1h 30m
+3600s = 3600s = 1h
+5 minutes: "5" is not a duration such as 5m
+.: has an age
+no-such-file: cannot be read

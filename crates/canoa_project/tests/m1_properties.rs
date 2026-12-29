@@ -77,6 +77,17 @@ fn request(goal: Goal) -> Request {
     }
 }
 
+/// Gives each native file that a module imports an empty text: these tests run no native compiler.
+fn set_natives(workspace: &mut Workspace) {
+    let paths = workspace.snapshot().native_paths();
+    workspace.set_natives(
+        paths
+            .into_iter()
+            .map(|path| (path.into(), Arc::from("")))
+            .collect(),
+    );
+}
+
 fn set_bytes(workspace: &mut Workspace, path: &str, bytes: &[u8]) {
     match std::str::from_utf8(bytes) {
         Ok(text) => {
@@ -271,6 +282,7 @@ fn build(files: &[(String, Vec<u8>)], threads: usize, reverse: bool) -> BTreeMap
     for (path, bytes) in order {
         set_bytes(&mut workspace, path, bytes);
     }
+    set_natives(&mut workspace);
     let snapshot = workspace.snapshot();
     snapshot
         .project()
@@ -477,6 +489,7 @@ fn every_program_of_the_repository_has_valid_ir() {
         for (path, bytes) in files {
             set_bytes(&mut workspace, path, bytes);
         }
+        set_natives(&mut workspace);
         let snapshot = workspace.snapshot();
         for (ownership, facts, probe) in [
             (true, FactsMode::Inferred, false),

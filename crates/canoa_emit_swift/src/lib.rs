@@ -87,6 +87,10 @@ pub fn emit(ir: &FileIr, options: &EmitOptions) -> Output {
     let mut w = CodeWriter::new(INDENT);
     w.text(&header_line(&ir.source.file));
     for import in &ir.foreign_imports {
+        // A file of the package is in the one Swift module already.
+        if canoa_ir::relative_specifier(&ir.source.file, &import.spec).is_some() {
+            continue;
+        }
         w.newline();
         if let Some(cond) = &import.cfg {
             w.text(&format!("#if {}", cond.spell(&condition_name)));
@@ -2054,6 +2058,14 @@ impl<'a> File<'a> {
                 w.text(&format!("{wait}{name}({})", args.join(", ")));
             }
         };
+        // The text may have its own `try`: swiftc warns about a second one.
+        let own_try = f.inline_text(Target::Swift).is_some_and(|text| {
+            text.text
+                .trim_start()
+                .strip_prefix("try")
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_whitespace() || c == '('))
+        });
+        let attempt = if own_try { "" } else { "try " };
         w.indented(|w| {
             w.newline();
             w.text("cnFlushOut()");
@@ -2078,13 +2090,13 @@ impl<'a> File<'a> {
             w.indented(|w| {
                 w.newline();
                 if *self.ty(value) == Type::Void {
-                    w.text("try ");
+                    w.text(attempt);
                     text(w);
                     body.stmts(w, &f.body);
                     w.newline();
                     return w.text("return .ok(CnVoid())");
                 }
-                w.text(&format!("let cn_v: {} = try ", self.type_name(value)));
+                w.text(&format!("let cn_v: {} = {attempt}", self.type_name(value)));
                 text(w);
                 body.stmts(w, &f.body);
                 w.newline();

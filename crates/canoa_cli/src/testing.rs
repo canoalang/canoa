@@ -116,6 +116,7 @@ fn prepare(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
                             .map(|test| (snapshot.path(test.file).into(), test.name.clone()))
                             .collect()
                     }),
+                    root: plan.scratch.root(),
                     check_layout: target == Target::Ts,
                     ..EmitOptions::default()
                 },

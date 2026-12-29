@@ -186,7 +186,7 @@ Chapters (paths from `canoa/spec/`):
 ### FFI. Reaching the targets
 
 - [FFI1](FFI-interop.md#ffi1--three-levels-marked-by-their-spelling) — Three levels, marked by their spelling — [0.1]
-- [FFI2](FFI-interop.md#ffi2--extern-fn-and-extern-type) — `extern fn` and `extern type` — [0.1]
+- [FFI2](FFI-interop.md#ffi2--extern-fn-and-extern-type) — `extern fn` and `extern type` — [0.1]; the file form [next]
 - [FFI3](FFI-interop.md#ffi3--raw-target-text-01-and-later) — Raw target text — [0.1] and [later]
 - [FFI4](FFI-interop.md#ffi4--foreign-imports-and-if-01-and-next) — Foreign imports and `#if` — [0.1] and [next]
 - [FFI5](FFI-interop.md#ffi5--typescript-types-without-declarations-by-hand-01-and-next) — TypeScript types without declarations by hand — [0.1] and [next]

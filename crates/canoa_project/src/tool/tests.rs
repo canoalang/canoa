@@ -1,6 +1,6 @@
 use super::*;
 use crate::{BuildOptions, FactsMode, Files, Goal, Request, Workspace};
-use canoa_ir::{CodeWriter, Origin};
+use canoa_ir::{CodeWriter, Origin, OutputFile};
 
 fn fixture(text: &str) -> (Arc<Snapshot>, Built, FileId) {
     let mut workspace = Workspace::new(1);
@@ -279,4 +279,25 @@ fn a_kotlin_method_over_the_limit_is_found_in_its_class() {
         });
         assert_eq!(result[0].1.span, span(line), "{method}");
     }
+}
+
+/// An error in the copy of a native file is at its place in the file of the user.
+#[test]
+fn an_error_in_a_native_file_is_in_the_file_of_the_user() {
+    let (snapshot, mut built, _) = fixture("export fn main() {}\n");
+    let text: Arc<str> = Arc::from("package a\nfun x() = y\n");
+    built.outputs.push(OutputFile {
+        path: "cn_native_x.kt".into(),
+        text: format!("{}\n{text}", canoa_ir::header_line("src/x.kt")),
+        map: Default::default(),
+        type_text: Vec::new(),
+    });
+    (built.native_sources).insert("cn_native_x.kt".into(), ("src/x.kt".into(), text.clone()));
+    let output = "e: file:///p/cn_native_x.kt:3:11 Unresolved reference 'y'.";
+    let result = map_tool_errors(Tool::Gradle, output, &snapshot, &built, |_| {
+        ToolFile::Generated("cn_native_x.kt".into())
+    });
+    let (place, diagnostic) = &result[0];
+    assert_eq!(*place, ToolPlace::Native("src/x.kt".into(), text));
+    assert_eq!((diagnostic.code, diagnostic.span.start), (Code(4601), 20));
 }

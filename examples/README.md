@@ -1,6 +1,6 @@
 # Canoa examples
 
-Twelve small projects exercise the implemented language and can be opened in VS Code
+Thirteen small projects exercise the implemented language and can be opened in VS Code
 or Zed. Each has a `canoa.json`, source files and an exact expected stdout. The
 [application examples](#one-application-on-four-targets) below them share one package
 between a web page, a server, a Swift package, a Kotlin project and four host projects.
@@ -19,6 +19,7 @@ between a web page, a server, a Swift package, a Kotlin project and four host pr
 | [display](display/src/main.cn) | generic Display constraints, nested record types, characters, arrays, optional values and errors |
 | [errors](errors/src/main.cn) | opaque errors, read-only properties and primitive error conversion |
 | [testing](testing/README.md) | private test blocks, retained state, copy isolation and a separate normal entry |
+| [library](library/README.md) | a library for four targets with its tests, and a program that depends on it |
 
 From a project folder, with the built compiler on PATH:
 

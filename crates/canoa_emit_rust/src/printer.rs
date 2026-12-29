@@ -593,9 +593,14 @@ impl Module<'_> {
                 })
                 .collect();
             let attribute = self.cfg_attribute(import.cfg.as_ref());
+            let native = self
+                .options
+                .native_file(&self.ir.source.file, &import.spec)
+                .map(|file| format!("crate::{}", file.module));
+            let spec = native.as_deref().unwrap_or(&import.spec);
             uses.push(match names.as_slice() {
-                [name] => format!("{attribute}use {}::{name};", import.spec),
-                _ => format!("{attribute}use {}::{{{}}};", import.spec, names.join(", ")),
+                [name] => format!("{attribute}use {spec}::{name};"),
+                _ => format!("{attribute}use {spec}::{{{}}};", names.join(", ")),
             });
         }
         if !uses.is_empty() {

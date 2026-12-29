@@ -90,6 +90,18 @@ pub fn project_files(modules: &[ModuleMeta], options: &EmitOptions) -> Vec<Outpu
         project_file("cn_rt.rs", &runtime(modules, options)),
         project_file(&rec, &record_types(modules)),
     ];
+    if !options.native_files.is_empty() {
+        // Next to the module `canoa`, because that one forbids `unsafe`. `#[path]` and not `include!`: a file of the
+        // user can start with inner attributes.
+        let root = &mut files[0].text;
+        for file in &options.native_files {
+            root.push_str(&format!(
+                "#[allow(dead_code)]\n#[path = {}]\npub mod {};\n",
+                printer::string_literal(&file.path),
+                file.module
+            ));
+        }
+    }
     if options.tests {
         files.push(test_entry(modules, options));
     }

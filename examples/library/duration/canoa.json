@@ -1,0 +1,10 @@
+{
+  "name": "duration",
+  "src": "src",
+  "targets": {
+    "ts": { "platform": "node" },
+    "rust": {},
+    "swift": { "module": "Duration" },
+    "kotlin": { "platform": "jvm", "package": "dev.example.duration" }
+  }
+}

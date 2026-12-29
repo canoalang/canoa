@@ -348,6 +348,7 @@ trap: index out of range
 | --- | --- | --- |
 | `main.cn` or `main.canoa` | the entry module; it holds `export fn main` (MOD3). Not both | yes, except in a case of the area `tests` (section 5.9) and in a case with `main.ts` |
 | helper modules | `.cn` or `.canoa` files and folders of modules beside `main` | no |
+| native files | `.rs`, `.swift` and `.kt` files outside `host/`, which a module imports by a relative path (`../language/interop.md`, section 5.1, rule 7). On these targets the case uses the project of one case (section 6.3) | no |
 | `expected.txt` | the bytes of standard output. An empty output is an empty file | yes |
 | `expected.end` | one line and a line feed: `exit: <code>` with the code in decimal, or `trap: <text>` (section 1). With no file the end is `exit: 0`. A file that holds `exit: 0` is an error of the case (CD-testing-14) | no |
 | `args.txt` | the arguments, one argument for each line, UTF-8, each line ended by a line feed. An empty line is an empty argument. With no file there is no argument | no |

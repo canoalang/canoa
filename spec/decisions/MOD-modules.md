@@ -84,9 +84,9 @@ A failed `assert` or `assertEqual` written directly in a `test` block fails that
 - `canoa test` compares the result of each test across the targets and fails when they differ; `--target <name>` runs one target.
 - A module **needs the host project** on a target when it, or a module that it imports directly or through other imports, holds one of these for that target:
   - an `extern fn` that uses the host form on that target (FFI2);
-  - a `ts:` import with a relative specifier (`ts:./host.ts`): it names a hand-written file of the host project;
   - any `ts:` import, when the `ts` platform of the package is not `node` (PRJ1): the TypeScript scratch host runs on Node;
   - a foreign import of a native package that the scratch host does not hold: on Rust a crate other than `std`, `core` and `alloc`; on Swift a module other than `Swift`, `Foundation` and `Dispatch`; on Kotlin a package outside `kotlin.*` and `java.*`.
+- A foreign import with a relative specifier (`rust:./file.rs`) names a file of the package, so the scratch host holds it. A `ts:./file.ts` runs from its own place, by the rule for the `ts` platform above.
 - When the `ts` platform is `node`, an npm package, a `node:` module and `ts:global` need nothing: the scratch host stands inside the folder of the package, so Node finds the `node_modules` of the package.
 - The rule reads declarations and foreign imports. It never reads native text: raw text and the entries of an `extern type` (FFI2, FFI3). Native text can name a package by its path with no foreign import: a Rust path such as `uuid::Uuid`, a Kotlin name such as `android.view.View`. The rule does not see that package, and the build of the test program of that target fails with an error of the target compiler at that text (FFI11). The fix is a foreign import of the package (FFI4), which the rule sees.
 - A test in a module that needs the host project on a target is not in the test program of that target. `canoa test` lists it as "needs the host project" and runs it on the other targets. Such code is tested from the host project's own test tool through `public` declarations.

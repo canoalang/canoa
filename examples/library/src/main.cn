@@ -1,0 +1,15 @@
+import { age } from "duration/file"
+import { format, parse } from "duration/text"
+
+export fn main() {
+  for (const text of ["1h 30m", "90m", "3600s", "5 minutes"]) {
+    match (parse(text)) {
+      .Ok(seconds) => print(`${text} = ${seconds}s = ${format(seconds)}`),
+      .Err(problem) => print(`${text}: ${problem}`),
+    }
+  }
+  // The age itself changes, so this prints only whether there is one.
+  for (const path of [".", "no-such-file"]) {
+    print(`${path}: ${age(path) == null ? "cannot be read" : "has an age"}`)
+  }
+}
