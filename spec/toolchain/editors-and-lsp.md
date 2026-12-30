@@ -850,7 +850,8 @@ The extension is a thin client: the TextMate grammar `source.canoa`, snippets, t
 | `editors/vscode/features.cjs`, `project.cjs` | the commands, the tasks and the Test Explorer (section 6.11) |
 | `editors/vscode/test/grammar.test.mjs` and `editors/vscode/test/fixtures/` | the grammar tests (section 6.9) |
 | `editors/vscode/test/extension/` and `editors/vscode/.vscode-test.mjs` | the extension tests (section 6.9) |
-| `editors/vscode/images/icon.png` | the icon, a PNG of 256 by 256 pixels (`vsce` refuses SVG) |
+| `editors/vscode/images/icon.png` | the icon of the extension, a PNG of 256 by 256 pixels (`vsce` refuses SVG), made from `../brand/canoa-app-icon.svg` |
+| `editors/vscode/images/file-light.svg`, `file-dark.svg` | the icon of a Canoa file in a light and in a dark theme (`../brand.md`, section 3) |
 | `editors/vscode/README.md`, `CHANGELOG.md`, `LICENSE` | the page of the Marketplace, the changes, the license of the repository |
 | `editors/vscode/.vscodeignore` | everything except `dist/`, `syntaxes/`, `snippets/`, `schemas/`, `images/`, `language-configuration.json`, `package.json`, `README.md`, `CHANGELOG.md` and `LICENSE` |
 
@@ -887,7 +888,7 @@ The extension is a thin client: the TextMate grammar `source.canoa`, snippets, t
         "aliases": ["Canoa", "canoa"],
         "extensions": [".cn", ".canoa"],
         "configuration": "./language-configuration.json",
-        "icon": { "light": "./images/icon.png", "dark": "./images/icon.png" }
+        "icon": { "light": "./images/file-light.svg", "dark": "./images/file-dark.svg" }
       },
       { "id": "jsonc", "filenames": ["canoa.json"] }
     ],

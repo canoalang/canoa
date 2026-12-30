@@ -4,13 +4,33 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Todos</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314213a'/%3E%3Cpath fill='%23f5f4ef' fill-rule='evenodd' d='M8 1C11.3 3.4 13 5.8 13 8S11.3 12.6 8 15C4.7 12.6 3 10.2 3 8S4.7 3.4 8 1ZM8 3C5.7 3 4 5.8 4 8S5.7 13 8 13S12 10.2 12 8S10.3 3 8 3ZM6 4H10V5H6ZM5 7H11V9H5ZM6 11H10V12H6Z'/%3E%3C/svg%3E" />
     <style>
-      body { font: 1rem/1.5 system-ui; margin: 2rem auto; max-width: 32rem; padding: 0 1rem }
+      :root {
+        color-scheme: light dark;
+        --paper: light-dark(#f5f4ef, #14213a);
+        --ink: light-dark(#14213a, #f5f4ef);
+        --brass: light-dark(#856525, #c9ad74);
+        --line: light-dark(#14213a33, #f5f4ef33);
+        --grid: light-dark(#14213a0d, #f5f4ef0d);
+        --problem: light-dark(#a32638, #ff9a9a);
+        font: 1rem/1.5 system-ui, sans-serif;
+        font-variant-numeric: tabular-nums;
+        accent-color: var(--brass);
+        color: var(--ink);
+        background: linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 4rem 4rem,
+          linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 4rem 4rem, var(--paper);
+      }
+      h1 { padding-bottom: 0.5rem; border-bottom: 1px solid var(--brass); letter-spacing: -0.02em }
+      input, button { font: inherit; padding: 0.4rem 0.8rem; border: 1px solid var(--line); border-radius: 2px; color: inherit; background: var(--paper) }
+      button { border-color: var(--ink); color: var(--paper); background: var(--ink) }
+      :focus-visible { outline: 2px solid var(--brass); outline-offset: 2px }
+      body { margin: 2rem auto; max-width: 32rem; padding: 0 1rem }
       ul { list-style: none; padding: 0 }
-      li { align-items: center; display: flex; gap: 0.5rem }
+      li { align-items: center; display: flex; gap: 0.5rem; padding: 0.3rem 0; border-bottom: 1px solid var(--line) }
       li span { flex: 1 }
       .done { opacity: 0.6; text-decoration: line-through }
-      .error { color: #b00020 }
+      .error { color: var(--problem) }
     </style>
   </head>
   <body>

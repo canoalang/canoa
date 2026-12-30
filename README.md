@@ -1,5 +1,10 @@
 # Canoa
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="spec/brand/canoa-logo-negative.svg">
+  <img alt="Canoa" src="spec/brand/canoa-logo-positive.svg" width="320">
+</picture>
+
 A new statically typed programming language that compiles to TypeScript, Rust, Swift and Kotlin source, with
 the same behaviour on every target. Source files end in `.cn` or `.canoa`. The compiler and every tool are one
 Rust program, `canoa`.

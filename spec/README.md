@@ -74,6 +74,12 @@ A chapter makes a set of decisions exact: two engineers who read only the specif
 | [decisions/README.md](decisions/README.md) | The index of the decisions: one file for each area, with every decision ID, title and stage. | All areas |
 | [decisions/ns-decisions-map.md](decisions/ns-decisions-map.md) (F) | Each of the 163 decisions of NucloScript, the POC, with what Canoa does with it: kept, changed, dropped or later. It holds no rule of its own. | All areas (a map, not a rule) |
 
+### 2.5 The brand
+
+| Chapter | What it holds | Decision areas |
+| --- | --- | --- |
+| [brand.md](brand.md) | The logo, the icons, the colors and the style "Nocturnal Charting & Precision" of the Canoa pages and tools. | None |
+
 ## 3. The rule of authority
 
 1. **The decisions win.** The files in [decisions/](decisions/README.md) win over every chapter.

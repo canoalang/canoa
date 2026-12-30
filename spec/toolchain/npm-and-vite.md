@@ -1870,6 +1870,16 @@ export default defineConfig({
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>my-app</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314213a'/%3E%3Cpath fill='%23f5f4ef' fill-rule='evenodd' d='M8 1C11.3 3.4 13 5.8 13 8S11.3 12.6 8 15C4.7 12.6 3 10.2 3 8S4.7 3.4 8 1ZM8 3C5.7 3 4 5.8 4 8S5.7 13 8 13S12 10.2 12 8S10.3 3 8 3ZM6 4H10V5H6ZM5 7H11V9H5ZM6 11H10V12H6Z'/%3E%3C/svg%3E" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        font: 1rem/1.5 system-ui, sans-serif;
+        color: light-dark(#14213a, #f5f4ef);
+        background: light-dark(#f5f4ef, #14213a);
+      }
+      body { margin: 2rem auto; max-width: 32rem; padding: 0 1rem }
+    </style>
   </head>
   <body>
     <button id="greet">Greet</button>
