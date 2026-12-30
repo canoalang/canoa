@@ -2875,6 +2875,11 @@ A unit test asserts that `caps(t).target == t` for each target, and that each fi
 14. **One read of an element**, on TypeScript, before the other steps, with ownership on (CD-ir-50). A run of statements that starts with a `Let` whose value reads the place `xs[i].f` first and that ends with an `Assign` to the same place, with only literals, locals, operators and reads of that place in between, is the form of `xs[i].f op= v`. A `Let` of `alias xs[i]` goes before the run, and the reads and the store name its field: `const t = xs[i]`, `t.f = t.f + v`. The run executes no other code, so `xs[i]` is the same object at the store.
 15. **A new value in a new optional**, on Rust, before the other steps, with ownership on (CD-ownership-46). An argument of the type `V` for a read-only parameter of a type parameter whose type argument is `V?` stands in a new optional. When it is a temporary with a value of its own, which the body names only there and in the block of its `Let`, it gets the mark `Store(Move)`; the printer copies each other one.
 16. **Row 27**, on Swift, before the other steps (CD-ir-56).
+17. **Temporaries with one use**, on every target, before step 12, with ownership on (CD-ir-57). The value of a temporary of the prefix `t` goes back to the one place that reads it, in a later statement of the same block, when the move cannot be seen:
+    - A value of only literals, reads of locals of a shared type that never change, and operators and constructors that cannot trap may go to any such place, also into a part that runs only on some paths. A read of the cell of a shared variable is not such a value. On Rust and Swift the type of the local is plain, because a later store can move any other value out of it.
+    - Any other value goes only into the next statement that is left, only into a part that always runs, and only when no part that runs before it conflicts with it (section 9.1).
+    - On every target the value can be a number, a `bool`, or a new record, variant or tuple of the first kind. On Swift and Kotlin it can also be any value of a shared type, a call of a Canoa function with only read-only arguments included. TypeScript takes each type, and also a template and a new array. Rust takes no call, because an argument can hold a borrow.
+    - A form that can read an operand two times takes only a literal or a whole local. A value with a `<` or a `>` does not go into a list with commas, because TypeScript and Kotlin read `f(a < b, c > (d))` as type arguments. A native argument of a generic function stays a temporary. An expression that goes back has at most 16 levels, and 6 on Swift.
 
 The rules of step 12:
 
@@ -3792,6 +3797,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-54 | On TypeScript and Kotlin the value of `p.f = v` goes into a temporary when `v` may change the variable of `p` by the facts of step 4. Every other assignment keeps its value in place. | 11.4 |
 | CD-ir-55 | On TypeScript and Kotlin a value that the ownership pass puts back into a store goes into a temporary when the program can see that it runs after the object or the checks of the place: a first use whose initializer changes the variable or acts before a check, or two checks that trap with different texts. | 11.4 |
 | CD-ir-56 | On Swift one of two `&` places of a call goes in and out through a variable when both are below one `!`, in one payload, below one `indirect` field or in one element. A list moves out and in, and only a value of another type is a copy, listed as `copy-in-out` with the target Swift. | 11.4 |
+| CD-ir-57 | `legalize` puts the value of a temporary with one use back into its expression when no effect, trap or changed value can show the move; `--ownership=off` keeps the plain form. Lowering names an operand before it knows what runs beside it, and most of those names have no reason in the final statement | 11.3 |
 
 ### 15.2 Problems in the decisions
 

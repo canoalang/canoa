@@ -12,9 +12,8 @@ export function sum(xs: number[], p: number, q: number): number {
   if ((p < 0) || (q < 0)) {
     return -1;
   }
-  const cn_t1: number = p;
-  const cn_t2: number = (cn_t1 + q);
-  return (xs[cn_t2] ?? cn_indexTrap());
+  const cn_t1: number = (p + q);
+  return (xs[cn_t1] ?? cn_indexTrap());
 }
 
 // main.cn:11
@@ -23,10 +22,9 @@ export function scaled(xs: number[], a: number, b: number, c: number): number {
   if (((a < 0) || (b < 0)) || (c < 0)) {
     return -1;
   }
-  const cn_t2: number = a;
-  const cn_t3: number = (cn_t1 = cn_t2 + b, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_indexTrap(), cn_t1);
-  const cn_t4: number = (cn_t3 * c);
-  return (xs[cn_t4] ?? cn_indexTrap());
+  const cn_t2: number = (cn_t1 = a + b, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_indexTrap(), cn_t1);
+  const cn_t3: number = (cn_t2 * c);
+  return (xs[cn_t3] ?? cn_indexTrap());
 }
 
 // main.cn:16
@@ -35,10 +33,9 @@ export function put(ys: number[], p: number, q: number): void {
   if ((p < 0) || (q < 0)) {
     return;
   }
-  const cn_t3: number = p;
-  const cn_t4: number = (cn_t1 = Math.imul(cn_t3, q), cn_t1 !== (cn_t2 = cn_t3 * q) && ((cn_t2 > 9007199254740991 || cn_t2 < -9007199254740991) && cn_indexTrap(), cn_t1 = cn_t2), cn_t1);
-  const cn_t5: number = f();
-  ys[((cn_t4) >= 0 && (cn_t4) < ys.length ? (cn_t4) : cn_indexTrap())] = cn_t5;
+  const cn_t3: number = (cn_t1 = Math.imul(p, q), cn_t1 !== (cn_t2 = p * q) && ((cn_t2 > 9007199254740991 || cn_t2 < -9007199254740991) && cn_indexTrap(), cn_t1 = cn_t2), cn_t1);
+  const cn_t4: number = f();
+  ys[((cn_t3) >= 0 && (cn_t3) < ys.length ? (cn_t3) : cn_indexTrap())] = cn_t4;
 }
 
 // main.cn:21
@@ -47,23 +44,19 @@ export function matmul(a: number[], b: number[], c: number[], n: number): void {
   for (let i = 0; i < cn_t1; i++) {
     const cn_t2: number = n;
     for (let k = 0; k < cn_t2; k++) {
-      const cn_t3: number = i;
-      const cn_t4: number = (cn_t3 * n);
-      const cn_t5: number = (cn_t4 + k);
-      const aik: number = (a[cn_t5] ?? cn_indexTrap());
-      const cn_t6: number = n;
-      for (let j = 0; j < cn_t6; j++) {
-        const cn_t7: number = i;
-        const cn_t8: number = (cn_t7 * n);
-        const cn_t9: number = (cn_t8 + j);
-        const cn_t10: number = (c[cn_t9] ?? cn_indexTrap());
-        const cn_t11: number = aik;
-        const cn_t12: number = k;
-        const cn_t13: number = (cn_t12 * n);
-        const cn_t14: number = (cn_t13 + j);
-        const cn_t15: number = (b[cn_t14] ?? cn_indexTrap());
-        const cn_t16: number = cn_t10 + (cn_t11 * cn_t15);
-        c[((cn_t9) >= 0 && (cn_t9) < c.length ? (cn_t9) : cn_indexTrap())] = cn_t16;
+      const cn_t3: number = (i * n);
+      const cn_t4: number = (cn_t3 + k);
+      const aik: number = (a[cn_t4] ?? cn_indexTrap());
+      const cn_t5: number = n;
+      for (let j = 0; j < cn_t5; j++) {
+        const cn_t6: number = (i * n);
+        const cn_t7: number = (cn_t6 + j);
+        const cn_t8: number = (c[cn_t7] ?? cn_indexTrap());
+        const cn_t9: number = (k * n);
+        const cn_t10: number = (cn_t9 + j);
+        const cn_t11: number = (b[cn_t10] ?? cn_indexTrap());
+        const cn_t12: number = cn_t8 + (aik * cn_t11);
+        c[((cn_t7) >= 0 && (cn_t7) < c.length ? (cn_t7) : cn_indexTrap())] = cn_t12;
       }
     }
   }

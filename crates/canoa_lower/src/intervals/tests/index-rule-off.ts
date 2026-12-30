@@ -13,9 +13,8 @@ export function sum(xs: number[], p: number, q: number): number {
   if ((p < 0) || (q < 0)) {
     return -1;
   }
-  const cn_t2: number = p;
-  const cn_t3: number = (cn_t1 = cn_t2 + q, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_indexTrap(), cn_t1);
-  return (xs[cn_t3] ?? cn_indexTrap());
+  const cn_t2: number = (cn_t1 = p + q, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_indexTrap(), cn_t1);
+  return (xs[cn_t2] ?? cn_indexTrap());
 }
 
 // main.cn:11
@@ -24,10 +23,9 @@ export function scaled(xs: number[], a: number, b: number, c: number): number {
   if (((a < 0) || (b < 0)) || (c < 0)) {
     return -1;
   }
-  const cn_t4: number = a;
-  const cn_t5: number = (cn_t1 = cn_t4 + b, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_indexTrap(), cn_t1);
-  const cn_t6: number = (cn_t2 = Math.imul(cn_t5, c), cn_t2 !== (cn_t3 = cn_t5 * c) && ((cn_t3 > 9007199254740991 || cn_t3 < -9007199254740991) && cn_indexTrap(), cn_t2 = cn_t3), cn_t2);
-  return (xs[cn_t6] ?? cn_indexTrap());
+  const cn_t4: number = (cn_t1 = a + b, cn_t1 !== (cn_t1 | 0) && (cn_t1 > 9007199254740991 || cn_t1 < -9007199254740991) && cn_indexTrap(), cn_t1);
+  const cn_t5: number = (cn_t2 = Math.imul(cn_t4, c), cn_t2 !== (cn_t3 = cn_t4 * c) && ((cn_t3 > 9007199254740991 || cn_t3 < -9007199254740991) && cn_indexTrap(), cn_t2 = cn_t3), cn_t2);
+  return (xs[cn_t5] ?? cn_indexTrap());
 }
 
 // main.cn:16
@@ -36,10 +34,9 @@ export function put(ys: number[], p: number, q: number): void {
   if ((p < 0) || (q < 0)) {
     return;
   }
-  const cn_t3: number = p;
-  const cn_t4: number = (cn_t1 = Math.imul(cn_t3, q), cn_t1 !== (cn_t2 = cn_t3 * q) && ((cn_t2 > 9007199254740991 || cn_t2 < -9007199254740991) && cn_indexTrap(), cn_t1 = cn_t2), cn_t1);
-  const cn_t5: number = f();
-  ys[((cn_t4) >= 0 && (cn_t4) < ys.length ? (cn_t4) : cn_indexTrap())] = cn_t5;
+  const cn_t3: number = (cn_t1 = Math.imul(p, q), cn_t1 !== (cn_t2 = p * q) && ((cn_t2 > 9007199254740991 || cn_t2 < -9007199254740991) && cn_indexTrap(), cn_t1 = cn_t2), cn_t1);
+  const cn_t4: number = f();
+  ys[((cn_t3) >= 0 && (cn_t3) < ys.length ? (cn_t3) : cn_indexTrap())] = cn_t4;
 }
 
 // main.cn:21
@@ -49,23 +46,19 @@ export function matmul(a: number[], b: number[], c: number[], n: number): void {
   for (let i = 0; i < cn_t10; i++) {
     const cn_t11: number = n;
     for (let k = 0; k < cn_t11; k++) {
-      const cn_t12: number = i;
-      const cn_t13: number = (cn_t1 = Math.imul(cn_t12, n), cn_t1 !== (cn_t2 = cn_t12 * n) && ((cn_t2 > 9007199254740991 || cn_t2 < -9007199254740991) && cn_indexTrap(), cn_t1 = cn_t2), cn_t1);
-      const cn_t14: number = (cn_t3 = cn_t13 + k, cn_t3 !== (cn_t3 | 0) && (cn_t3 > 9007199254740991 || cn_t3 < -9007199254740991) && cn_indexTrap(), cn_t3);
-      const aik: number = (a[cn_t14] ?? cn_indexTrap());
-      const cn_t15: number = n;
-      for (let j = 0; j < cn_t15; j++) {
-        const cn_t16: number = i;
-        const cn_t17: number = (cn_t4 = Math.imul(cn_t16, n), cn_t4 !== (cn_t5 = cn_t16 * n) && ((cn_t5 > 9007199254740991 || cn_t5 < -9007199254740991) && cn_indexTrap(), cn_t4 = cn_t5), cn_t4);
-        const cn_t18: number = (cn_t6 = cn_t17 + j, cn_t6 !== (cn_t6 | 0) && (cn_t6 > 9007199254740991 || cn_t6 < -9007199254740991) && cn_indexTrap(), cn_t6);
-        const cn_t19: number = (c[cn_t18] ?? cn_indexTrap());
-        const cn_t20: number = aik;
-        const cn_t21: number = k;
-        const cn_t22: number = (cn_t7 = Math.imul(cn_t21, n), cn_t7 !== (cn_t8 = cn_t21 * n) && ((cn_t8 > 9007199254740991 || cn_t8 < -9007199254740991) && cn_indexTrap(), cn_t7 = cn_t8), cn_t7);
-        const cn_t23: number = (cn_t9 = cn_t22 + j, cn_t9 !== (cn_t9 | 0) && (cn_t9 > 9007199254740991 || cn_t9 < -9007199254740991) && cn_indexTrap(), cn_t9);
-        const cn_t24: number = (b[cn_t23] ?? cn_indexTrap());
-        const cn_t25: number = cn_t19 + (cn_t20 * cn_t24);
-        c[((cn_t18) >= 0 && (cn_t18) < c.length ? (cn_t18) : cn_indexTrap())] = cn_t25;
+      const cn_t12: number = (cn_t1 = Math.imul(i, n), cn_t1 !== (cn_t2 = i * n) && ((cn_t2 > 9007199254740991 || cn_t2 < -9007199254740991) && cn_indexTrap(), cn_t1 = cn_t2), cn_t1);
+      const cn_t13: number = (cn_t3 = cn_t12 + k, cn_t3 !== (cn_t3 | 0) && (cn_t3 > 9007199254740991 || cn_t3 < -9007199254740991) && cn_indexTrap(), cn_t3);
+      const aik: number = (a[cn_t13] ?? cn_indexTrap());
+      const cn_t14: number = n;
+      for (let j = 0; j < cn_t14; j++) {
+        const cn_t15: number = (cn_t4 = Math.imul(i, n), cn_t4 !== (cn_t5 = i * n) && ((cn_t5 > 9007199254740991 || cn_t5 < -9007199254740991) && cn_indexTrap(), cn_t4 = cn_t5), cn_t4);
+        const cn_t16: number = (cn_t6 = cn_t15 + j, cn_t6 !== (cn_t6 | 0) && (cn_t6 > 9007199254740991 || cn_t6 < -9007199254740991) && cn_indexTrap(), cn_t6);
+        const cn_t17: number = (c[cn_t16] ?? cn_indexTrap());
+        const cn_t18: number = (cn_t7 = Math.imul(k, n), cn_t7 !== (cn_t8 = k * n) && ((cn_t8 > 9007199254740991 || cn_t8 < -9007199254740991) && cn_indexTrap(), cn_t7 = cn_t8), cn_t7);
+        const cn_t19: number = (cn_t9 = cn_t18 + j, cn_t9 !== (cn_t9 | 0) && (cn_t9 > 9007199254740991 || cn_t9 < -9007199254740991) && cn_indexTrap(), cn_t9);
+        const cn_t20: number = (b[cn_t19] ?? cn_indexTrap());
+        const cn_t21: number = cn_t17 + (aik * cn_t20);
+        c[((cn_t16) >= 0 && (cn_t16) < c.length ? (cn_t16) : cn_indexTrap())] = cn_t21;
       }
     }
   }

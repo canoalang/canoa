@@ -82,9 +82,9 @@ fn typescript_steps_by_code_point_before_the_body() {
     for (let cn_i6: number = 0; cn_i6 < cn_s5.length; ) {
 ",
             "      break outer;",
-            "  const cn_s9: string = text();
-  for (let cn_i10: number = 0; cn_i10 < cn_s9.length; ) {
-    const c: number = cn_s9.codePointAt(cn_i10)!;
+            "  const cn_s8: string = text();
+  for (let cn_i9: number = 0; cn_i9 < cn_s8.length; ) {
+    const c: number = cn_s8.codePointAt(cn_i9)!;
 ",
             "  const cn_s1: string = s;
   for (let cn_i2: number = 0; cn_i2 < cn_s1.length; ) {
@@ -110,10 +110,10 @@ fn kotlin_steps_by_code_point_before_the_body() {
         while (cn_i4 < cn_s3.length) {
 ",
             "            break@outer",
-            "    val cn_s7: String = text()
-    var cn_i8 = 0
-    while (cn_i8 < cn_s7.length) {
-        val c: Int = cn_s7.codePointAt(cn_i8)
+            "    val cn_s6: String = text()
+    var cn_i7 = 0
+    while (cn_i7 < cn_s6.length) {
+        val c: Int = cn_s6.codePointAt(cn_i7)
 ",
             "    val cn_s1: String = s
     var cn_i2 = 0
@@ -134,7 +134,7 @@ fn rust_and_swift_iterate_the_scalars() {
         &[
             "'outer: for c in s.chars() {",
             "in doc.title.chars() {",
-            "for c in cn_s4.chars() {",
+            "for c in cn_s3.chars() {",
             "let cn_s2 = s.as_str().to_string();
     for c in cn_s2.chars() {
 ",
@@ -149,7 +149,7 @@ fn rust_and_swift_iterate_the_scalars() {
         &[
             "outer: for c in s.unicodeScalars {",
             "in doc.title.unicodeScalars {",
-            "for c in cn_s4.unicodeScalars {",
+            "for c in cn_s3.unicodeScalars {",
             "let cn_s1: String = s
     for c in cn_s1.unicodeScalars {
 ",

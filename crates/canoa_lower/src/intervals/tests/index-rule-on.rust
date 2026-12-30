@@ -13,9 +13,8 @@ pub(crate) fn sum(xs: &[i64], p: i64, q: i64) -> i64 {
     if (p < 0i64) || (q < 0i64) {
         return -1i64;
     }
-    let cn_t1 = p;
-    let cn_t2 = cn_rt::idx_add(cn_t1, q);
-    return xs[(cn_t2) as usize];
+    let cn_t1 = cn_rt::idx_add(p, q);
+    return xs[(cn_t1) as usize];
 }
 
 // main.cn:11
@@ -23,10 +22,8 @@ pub(crate) fn scaled(xs: &[i64], a: i64, b: i64, c: i64) -> i64 {
     if ((a < 0i64) || (b < 0i64)) || (c < 0i64) {
         return -1i64;
     }
-    let cn_t1 = a;
-    let cn_t2 = cn_rt::idx_checked_add(cn_t1, b);
-    let cn_t3 = cn_rt::idx_mul(cn_t2, c);
-    return xs[(cn_t3) as usize];
+    let cn_t1 = cn_rt::idx_mul(cn_rt::idx_checked_add(a, b), c);
+    return xs[(cn_t1) as usize];
 }
 
 // main.cn:16
@@ -34,10 +31,9 @@ pub(crate) fn put(ys: &mut ::std::vec::Vec<i64>, p: i64, q: i64) {
     if (p < 0i64) || (q < 0i64) {
         return;
     }
-    let cn_t1 = p;
-    let cn_t2 = cn_rt::idx_checked_mul(cn_t1, q);
-    let cn_t3 = f();
-    ys[(cn_t2) as usize] = cn_t3;
+    let cn_t1 = cn_rt::idx_checked_mul(p, q);
+    let cn_t2 = f();
+    ys[(cn_t1) as usize] = cn_t2;
 }
 
 // main.cn:21
@@ -46,23 +42,16 @@ pub(crate) fn matmul(a: &[f64], b: &[f64], c: &mut ::std::vec::Vec<f64>, n: i64)
     for i in 0i64..cn_t1 {
         let cn_t2 = n;
         for k in 0i64..cn_t2 {
-            let cn_t3 = i;
-            let cn_t4 = cn_rt::idx_mul(cn_t3, n);
-            let cn_t5 = cn_rt::idx_add(cn_t4, k);
-            let aik = a[(cn_t5) as usize];
-            let cn_t6 = n;
-            for j in 0i64..cn_t6 {
-                let cn_t7 = i;
-                let cn_t8 = cn_rt::idx_mul(cn_t7, n);
-                let cn_t9 = cn_rt::idx_add(cn_t8, j);
-                let cn_t10 = c[(cn_t9) as usize];
-                let cn_t11 = aik;
-                let cn_t12 = k;
-                let cn_t13 = cn_rt::idx_mul(cn_t12, n);
-                let cn_t14 = cn_rt::idx_add(cn_t13, j);
-                let cn_t15 = b[(cn_t14) as usize];
-                let cn_t16 = cn_t10 + (cn_t11 * cn_t15);
-                c[(cn_t9) as usize] = cn_t16;
+            let cn_t3 = cn_rt::idx_add(cn_rt::idx_mul(i, n), k);
+            let aik = a[(cn_t3) as usize];
+            let cn_t4 = n;
+            for j in 0i64..cn_t4 {
+                let cn_t5 = cn_rt::idx_add(cn_rt::idx_mul(i, n), j);
+                let cn_t6 = c[(cn_t5) as usize];
+                let cn_t7 = cn_rt::idx_add(cn_rt::idx_mul(k, n), j);
+                let cn_t8 = b[(cn_t7) as usize];
+                let cn_t9 = cn_t6 + (aik * cn_t8);
+                c[(cn_t5) as usize] = cn_t9;
             }
         }
     }

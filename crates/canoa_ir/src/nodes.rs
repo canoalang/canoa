@@ -458,7 +458,12 @@ impl FileIr {
     pub fn listing_copy(&self, call: &Call, result: TypeId) -> bool {
         listing_copies(&self.listing_sites(), &self.types, call, result)
     }
+    /// Whether TypeScript and Kotlin copy a stored value of the type. No part of a shared type can change: a write to
+    /// a payload field replaces the whole value there (VAL3), so two names can hold one object.
     pub fn needs_value_copy(&self, ty: TypeId) -> bool {
+        if self.classes[ty] != TypeClass::Owned {
+            return false;
+        }
         match &self.types[ty] {
             Type::Optional(inner) => self.needs_value_copy(*inner),
             Type::Tuple(_)

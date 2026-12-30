@@ -66,10 +66,7 @@ fn a_top_level_place_takes_the_list_class_and_the_plain_form_keeps_mutable_list(
     has(&speed, "ys.push(");
     has(&speed, "ys.setAt(cnIndex(");
     has(&speed, "ys.getAt(cnIndex(");
-    has(
-        &speed,
-        "val xs: CnDoubleList = CnDoubleList.lit(cn_t1, cn_t2)",
-    );
+    has(&speed, "val xs: CnDoubleList = CnDoubleList.lit(1.5, 2.5)");
     has(&speed, "var ys: CnLongList = CnLongList()");
     has(&speed, "fill(ys, ");
     let plain = kotlin(&ir, false);
@@ -79,7 +76,7 @@ fn a_top_level_place_takes_the_list_class_and_the_plain_form_keeps_mutable_list(
     has(&plain, "fun fill(ys: MutableList<Long>, n: Long) {");
     has(
         &plain,
-        "val xs: MutableList<Double> = cnListFor<Double>(2).also { cn_items -> cn_items.add(cn_t1); cn_items.add(cn_t2); }",
+        "val xs: MutableList<Double> = cnListFor<Double>(2).also { cn_items -> cn_items.add(1.5); cn_items.add(2.5); }",
     );
     assert!(
         !plain.contains("CnLongList") && !plain.contains("CnDoubleList"),
@@ -98,24 +95,21 @@ fn a_list_inside_another_type_stays_a_mutable_list() {
         ),
         true,
     );
+    has(&speed, "val cn_t1: CnLongList = CnLongList.lit(1L, 2L)");
     has(
         &speed,
-        "val cn_t3: CnLongList = CnLongList.lit(cn_t1, cn_t2)",
+        "val grid: MutableList<MutableList<Long>> = cnListFor<MutableList<Long>>(2).also { cn_items -> cn_items.add(cn_t1); cn_items.add(cn_t2); }",
     );
     has(
         &speed,
-        "val grid: MutableList<MutableList<Long>> = cnListFor<MutableList<Long>>(2).also { cn_items -> cn_items.add(cn_t3); cn_items.add(cn_t5); }",
-    );
-    has(
-        &speed,
-        "val box: Box<MutableList<Long>> = Box<MutableList<Long>>(value = cn_t7)",
+        "val box: Box<MutableList<Long>> = Box<MutableList<Long>>(value = cn_t3)",
     );
     has(&speed, "val maybe: MutableList<Long>? = null");
     has(
         &speed,
-        "val row: CnLongList = CnLongList.of(cnIdx(grid, cn_t8))",
+        "val row: CnLongList = CnLongList.of(cnIdx(grid, cn_t4))",
     );
-    has(&speed, "total(CnLongList.of(cnIdx(grid, cn_t9)))");
+    has(&speed, "total(CnLongList.of(cnIdx(grid, cn_t5)))");
     has(&speed, "total(CnLongList.of(box.value))");
 }
 

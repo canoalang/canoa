@@ -1,0 +1,23 @@
+// Two names hold one object of a type with no part that can change (VAL3): a write to a payload field makes a new value, so the other name keeps the old one.
+enum Shape { Circle(radius: float), Rect(w: float, h: float), Dot }
+enum Deep { One(s: Shape), Two(t: [int, int], o: int?) }
+fn grow(&s: Shape) {
+  if (s is .Circle) { s.radius += 1.0 }
+}
+fn inc(&x: float) { x += 1.0 }
+fn area(s: Shape): float {
+  return match (s) { .Circle(r) => r, .Rect(w, h) => w * h, .Dot => 0.0 }
+}
+export fn main() {
+  let a: Shape = .Circle(1.0)
+  const b = a
+  if (a is .Circle) { a.radius = 5.0; inc(&a.radius) }
+  let xs: Shape[] = [a, b]
+  grow(&xs[0])
+  const c = xs[0]
+  grow(&xs[0])
+  let d: Deep = .One(a)
+  const e = d
+  if (d is .One) { grow(&d.s) }
+  print(`${a} ${b} ${xs} ${c} ${d} ${e} ${area(c)}`)
+}

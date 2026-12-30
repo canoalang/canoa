@@ -17,9 +17,8 @@ fun sum(xs: MutableList<Long>, p: Long, q: Long): Long {
     if (p < 0L || q < 0L) {
         return -1L
     }
-    val cn_t1: Long = p
-    val cn_t2: Long = cnIdxCheckedAdd(cn_t1, q)
-    return cnIdx(xs, cn_t2)
+    val cn_t1: Long = cnIdxCheckedAdd(p, q)
+    return cnIdx(xs, cn_t1)
 }
 
 // main.cn:11
@@ -27,10 +26,8 @@ fun scaled(xs: MutableList<Long>, a: Long, b: Long, c: Long): Long {
     if (a < 0L || b < 0L || c < 0L) {
         return -1L
     }
-    val cn_t1: Long = a
-    val cn_t2: Long = cnIdxCheckedAdd(cn_t1, b)
-    val cn_t3: Long = cnIdxCheckedMul(cn_t2, c)
-    return cnIdx(xs, cn_t3)
+    val cn_t1: Long = cnIdxCheckedMul(cnIdxCheckedAdd(a, b), c)
+    return cnIdx(xs, cn_t1)
 }
 
 // main.cn:16
@@ -38,10 +35,9 @@ fun put(ys: MutableList<Long>, p: Long, q: Long) {
     if (p < 0L || q < 0L) {
         return
     }
-    val cn_t1: Long = p
-    val cn_t2: Long = cnIdxCheckedMul(cn_t1, q)
-    val cn_t3: Long = f()
-    ys[cnIndex(cn_t2, ys.size)] = cn_t3
+    val cn_t1: Long = cnIdxCheckedMul(p, q)
+    val cn_t2: Long = f()
+    ys[cnIndex(cn_t1, ys.size)] = cn_t2
 }
 
 // main.cn:21
@@ -50,23 +46,16 @@ fun matmul(a: MutableList<Double>, b: MutableList<Double>, c: MutableList<Double
     for (i in 0L until cn_t1) {
         val cn_t2: Long = n
         for (k in 0L until cn_t2) {
-            val cn_t3: Long = i
-            val cn_t4: Long = cnIdxCheckedMul(cn_t3, n)
-            val cn_t5: Long = cnIdxCheckedAdd(cn_t4, k)
-            val aik: Double = cnIdx(a, cn_t5)
-            val cn_t6: Long = n
-            for (j in 0L until cn_t6) {
-                val cn_t7: Long = i
-                val cn_t8: Long = cnIdxCheckedMul(cn_t7, n)
-                val cn_t9: Long = cnIdxCheckedAdd(cn_t8, j)
-                val cn_t10: Double = cnIdx(c, cn_t9)
-                val cn_t11: Double = aik
-                val cn_t12: Long = k
-                val cn_t13: Long = cnIdxCheckedMul(cn_t12, n)
-                val cn_t14: Long = cnIdxCheckedAdd(cn_t13, j)
-                val cn_t15: Double = cnIdx(b, cn_t14)
-                val cn_t16: Double = cn_t10 + cn_t11 * cn_t15
-                c[cnIndex(cn_t9, c.size)] = cn_t16
+            val cn_t3: Long = cnIdxCheckedAdd(cnIdxCheckedMul(i, n), k)
+            val aik: Double = cnIdx(a, cn_t3)
+            val cn_t4: Long = n
+            for (j in 0L until cn_t4) {
+                val cn_t5: Long = cnIdxCheckedAdd(cnIdxCheckedMul(i, n), j)
+                val cn_t6: Double = cnIdx(c, cn_t5)
+                val cn_t7: Long = cnIdxCheckedAdd(cnIdxCheckedMul(k, n), j)
+                val cn_t8: Double = cnIdx(b, cn_t7)
+                val cn_t9: Double = cn_t6 + aik * cn_t8
+                c[cnIndex(cn_t5, c.size)] = cn_t9
             }
         }
     }

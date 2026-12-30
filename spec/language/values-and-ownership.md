@@ -253,6 +253,9 @@ A `share` keeps a second reference to the same handle. It is not a copy: it has 
 | --- | --- | --- | --- | --- |
 | owned | the generated copy function `cn_copy_<T>` (a record literal that names every field, TGT2) | `.clone()` | a plain expression (Swift values copy themselves) | the generated copy function `cn_copy_<T>` |
 | shared heap | a plain use | `.clone()` | a plain expression | a plain use |
+| plain, handle | a plain use | a plain use; section 3.1 for a handle | a plain expression | a plain use |
+
+TypeScript and Kotlin make no object for a store of a plain enum with a payload, a plain tuple or a `Result` of shared types, also with `--ownership=off`: no part of such a value can change, and a write to a payload field replaces the whole value (VAL3). So two names can hold one object.
 
 The copy function of a named type `T` is `cn_copy_<T>`, and the copy function of a structural type is the numbered `cn_copy_<n>` (ID3; `../toolchain/ir.md`, sections 8.2 and 12.5). A copy is deep: it copies every part that can change. A copy of a `TextWriter` copies its buffer (VAL3, STR4). A copy of a value of a type parameter uses the copy function of the real type (section 3.3). The four targets keep the count of copies equal: a copy mark in the IR is one copy on every target, also where the printed text is a plain expression (VAL9).
 

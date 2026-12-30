@@ -1,0 +1,2 @@
+main.cn:24:13  copy  shared-across-call  one string  t
+1 copy: shared-across-call 1

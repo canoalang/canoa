@@ -6,6 +6,7 @@ mod builders;
 mod caps;
 mod cleanup;
 mod copy_entries;
+mod fold;
 mod hidden;
 mod intervals;
 mod legalize;

@@ -50,7 +50,8 @@ fn only_a_large_literal_has_parts() {
     };
     let small = words(190);
     assert!(!small.contains("cn_part_"), "{small}");
-    assert_eq!(small.matches(": String = \"w").count(), 190, "{small}");
+    assert!(!small.contains(": String = \"w"), "{small}");
+    assert!(small.contains("= [\"w0\", \"w1\", "), "{small}");
 
     let large = words(640);
     assert_eq!(large.matches("func cn_part_").count(), 10, "{large}");

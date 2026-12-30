@@ -1,0 +1,27 @@
+// A read of a variable that a closure changes stays before the call that changes it.
+enum Shape { Circle(r: int), Dot }
+fn apply(k: int, act: (x: int) => void): int {
+  act(k)
+  return k
+}
+fn twice(a: int, b: int): int { return a * 10 + b }
+fn both(a: Shape, b: int): string { return `${a} ${b}` }
+export fn main() {
+  let c = 5
+  let s: Shape = .Circle(1)
+  let t = "a"
+  const inc = (x: int) => {
+    c += x
+    s = .Circle(c)
+    t = t + "b"
+  }
+  print(twice(c, apply(1, inc)))
+  print(both(s, apply(1, inc)))
+  print(c * 2 + apply(1, inc))
+  const old = twice(c, 1) + apply(1, inc) + c
+  print(old)
+  const x = c
+  const y = t
+  inc(3)
+  print(`${x} ${y} ${c} ${t} ${s}`)
+}

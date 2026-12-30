@@ -1,0 +1,51 @@
+// Operands go back into their expression only where the order, the values and the traps stay the same.
+type Item = { name: string, cents: int }
+
+fn say(text: string, value: int): int {
+  print(text)
+  return value
+}
+
+fn bump(&n: int): int {
+  n += 10
+  return n
+}
+
+fn half(x: float): float { return x / 2.0 }
+
+fn both(a: bool, b: bool): string { return `${a} ${b}` }
+
+fn three(a: int, b: int, c: int): string { return `${a} ${b} ${c}` }
+
+fn pass<T>(x: T): T { return x }
+
+fn at(xs: int[], i: int): int { return xs[i] }
+
+export fn main() {
+  let n = 1
+  print(three(n, bump(&n), n))
+  print(n * 2 + bump(&n))
+  print(three(say("a", 1), say("b", 2), say("c", 3)))
+  print(say("d", 4) - say("e", 5) * say("f", 6))
+  print(n > 100 && say("not run", 1) == 1)
+  print(n < 100 && say("run", 1) == 1)
+  const a = 1
+  const c = 3
+  print(both(a < n, c > 2))
+  const x = 0.1
+  const y = 0.2
+  const z = 0.3
+  print(x + y + z)
+  print(x + (y + z))
+  print(half(x - (y - z)) / (z * -y))
+  print(pass(1.0 / 4.0))
+  print(pass(1 - (2 - 3)))
+  let item: Item = { name: "oar", cents: 5 }
+  const items = [item, { name: "rope", cents: 7 }]
+  item.cents = 9
+  print(items)
+  print(item)
+  const xs = [1, 2]
+  print(at(xs, 1) + say("g", 1))
+  print(say("h", 1) + at(xs, 2) + say("not reached", 1))
+}

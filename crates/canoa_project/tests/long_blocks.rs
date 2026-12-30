@@ -53,7 +53,7 @@ fn a_long_block_ends_the_life_of_its_locals_early() {
         Target::Swift,
         &format!("{kept}{}  kept += 1\n  print(kept)\n", line.repeat(60)),
     );
-    assert_eq!(long.matches("\n    do {").count(), 62, "{long}");
+    assert_eq!(long.matches("\n    do {").count(), 61, "{long}");
     let open: Vec<_> = (long.lines())
         .filter(|line| line.starts_with("    let ") || line.starts_with("    var "))
         .collect();

@@ -11,9 +11,8 @@ nonisolated func sum(_ xs: [Int], _ p: Int, _ q: Int) -> Int {
     if ((p < 0) || (q < 0)) {
         return -1
     }
-    let cn_t1: Int = p
-    let cn_t2: Int = cnIdxCheckedAdd(cn_t1, q)
-    return xs[cnIndex(cn_t2, xs.count)]
+    let cn_t1: Int = cnIdxCheckedAdd(p, q)
+    return xs[cnIndex(cn_t1, xs.count)]
 }
 
 // main.cn:11
@@ -21,10 +20,8 @@ nonisolated func scaled(_ xs: [Int], _ a: Int, _ b: Int, _ c: Int) -> Int {
     if (((a < 0) || (b < 0)) || (c < 0)) {
         return -1
     }
-    let cn_t1: Int = a
-    let cn_t2: Int = cnIdxCheckedAdd(cn_t1, b)
-    let cn_t3: Int = cnIdxCheckedMul(cn_t2, c)
-    return xs[cnIndex(cn_t3, xs.count)]
+    let cn_t1: Int = cnIdxCheckedMul(cnIdxCheckedAdd(a, b), c)
+    return xs[cnIndex(cn_t1, xs.count)]
 }
 
 // main.cn:16
@@ -32,10 +29,9 @@ nonisolated func put(_ ys: inout [Int], _ p: Int, _ q: Int) {
     if ((p < 0) || (q < 0)) {
         return
     }
-    let cn_t1: Int = p
-    let cn_t2: Int = cnIdxCheckedMul(cn_t1, q)
-    let cn_t3: Int = f()
-    ys[cnPlace: cn_t2] = cn_t3
+    let cn_t1: Int = cnIdxCheckedMul(p, q)
+    let cn_t2: Int = f()
+    ys[cnPlace: cn_t1] = cn_t2
 }
 
 // main.cn:21
@@ -44,23 +40,16 @@ nonisolated func matmul(_ a: [Double], _ b: [Double], _ c: inout [Double], _ n: 
     for i in Swift.stride(from: 0, to: cn_t1, by: 1) {
         let cn_t2: Int = n
         for k in Swift.stride(from: 0, to: cn_t2, by: 1) {
-            let cn_t3: Int = i
-            let cn_t4: Int = cnIdxCheckedMul(cn_t3, n)
-            let cn_t5: Int = cnIdxCheckedAdd(cn_t4, k)
-            let aik: Double = a[cnIndex(cn_t5, a.count)]
-            let cn_t6: Int = n
-            for j in Swift.stride(from: 0, to: cn_t6, by: 1) {
-                let cn_t7: Int = i
-                let cn_t8: Int = cnIdxCheckedMul(cn_t7, n)
-                let cn_t9: Int = cnIdxCheckedAdd(cn_t8, j)
-                let cn_t10: Double = c[cnIndex(cn_t9, c.count)]
-                let cn_t11: Double = aik
-                let cn_t12: Int = k
-                let cn_t13: Int = cnIdxCheckedMul(cn_t12, n)
-                let cn_t14: Int = cnIdxCheckedAdd(cn_t13, j)
-                let cn_t15: Double = b[cnIndex(cn_t14, b.count)]
-                let cn_t16: Double = cn_t10 + (cn_t11 * cn_t15)
-                c[cnPlace: cn_t9] = cn_t16
+            let cn_t3: Int = cnIdxCheckedAdd(cnIdxCheckedMul(i, n), k)
+            let aik: Double = a[cnIndex(cn_t3, a.count)]
+            let cn_t4: Int = n
+            for j in Swift.stride(from: 0, to: cn_t4, by: 1) {
+                let cn_t5: Int = cnIdxCheckedAdd(cnIdxCheckedMul(i, n), j)
+                let cn_t6: Double = c[cnIndex(cn_t5, c.count)]
+                let cn_t7: Int = cnIdxCheckedAdd(cnIdxCheckedMul(k, n), j)
+                let cn_t8: Double = b[cnIndex(cn_t7, b.count)]
+                let cn_t9: Double = cn_t6 + (aik * cn_t8)
+                c[cnPlace: cn_t5] = cn_t9
             }
         }
     }

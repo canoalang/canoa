@@ -1,0 +1,24 @@
+1 11 11
+43
+a
+b
+c
+1 2 3
+d
+e
+f
+-26
+false
+run
+true
+true true
+0.6000000000000001
+0.6
+-1.6666666666666665
+0.25
+2
+[{ name: "oar", cents: 5 }, { name: "rope", cents: 7 }]
+{ name: "oar", cents: 9 }
+g
+3
+h

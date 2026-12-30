@@ -876,7 +876,7 @@ mod tests {
     fn empty_arrays_and_impossible_roots_never_request_a_renderer_for_never() {
         let ir = crate::source_tests::from_source_tests(
             r#"
-            enum Only<T> { Value(value:T) }
+            enum Only<T> { Value(value:T,list:int[]) }
             let calls=0
             fn makeEmpty():never[] { calls+=1; return [] }
             test "empty arrays" {
@@ -886,7 +886,7 @@ mod tests {
                 assertEqual(values,values)
                 const enums:Only<never>[]=[]
                 assertEqual(enums,enums)
-                const tuples:[never,int][]=[]
+                const tuples:[never,int[]][]=[]
                 assertEqual(tuples,tuples)
                 const optional:Only<never>?=null
                 assertEqual(optional,optional)
