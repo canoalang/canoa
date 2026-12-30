@@ -83,6 +83,7 @@ export fn main() {
   print(xs[0])
   print(xs.at(9))
   print(xs.at(9) ?? "none")
+  print(xs.at(-1))
   print(xs.first())
   print(xs.last())
   print(xs.length)
@@ -94,6 +95,7 @@ export fn main() {
 a
 null
 none
+c
 a
 c
 3
@@ -115,8 +117,8 @@ export fn main() {
 
 The program stops with `canoa: trap: index out of range`.
 
-A negative position is out of range too: `xs.at(-1)` does not count from the end. Use
-`xs.last()`.
+A negative position is out of range too: `xs[-1]` always traps. In `xs.at(i)` it counts from the
+end, so `xs.at(-1)` is the last element, as `xs.last()` is.
 
 ## Loop
 
@@ -639,7 +641,7 @@ Both are fast. Choose the one that reads better:
 | --- | --- | --- |
 | `xs.length` | `int` | no parentheses |
 | `xs[i]` | `T` | traps out of range |
-| `xs.at(i)`, `xs.first()`, `xs.last()` | `T?` | |
+| `xs.at(i)`, `xs.first()`, `xs.last()` | `T?` | a negative `i` counts from the end |
 | `xs.push(...v)`, `xs.unshift(...v)` | | at the end, at the start |
 | `xs.pop()`, `xs.shift()` | `T?` | from the end, from the start |
 | `xs.splice(start, count, ...v)` | `T[]` | the removed elements |
