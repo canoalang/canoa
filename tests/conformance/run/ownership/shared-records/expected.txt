@@ -1,0 +1,15 @@
+[{ items: ["a"], meta: { owner: "me", labels: ["x"] }, version: 0 }, { items: ["a", "n0"], meta: { owner: "me", labels: ["x"] }, version: 1 }, { items: ["a", "n0", "n1"], meta: { owner: "me", labels: ["x"] }, version: 2 }]
+{ items: ["a", "n0", "n1", "n2"], meta: { owner: "me", labels: ["x"] }, version: 3 }
+{ owner: "you", labels: ["x"] }
+[1, 9] { xs: [1] } { xs: [1] }
+[1, 2] { xs: [1], n: 1 } { xs: [1], n: 2 }
+{ inner: { xs: [1, 2] }, n: 0 } { inner: { xs: [1] }, n: 0 }
+[{ xs: [1, 0], n: 2 }, { xs: [2, 0], n: 3 }] [{ xs: [1], n: 1 }, { xs: [2], n: 2 }]
+{ xs: [1] } { xs: [] }
+{ xs: [4] } { xs: [] }
+[1, 5, 6] { xs: [1] } { xs: [1] }
+[1, 7] [2, 8] { rows: [[1], [2]] } { rows: [[1], [2]] }
+[1, 2, 3] { xs: [1, 2, 3] } { xs: [3, 1, 2] }
+[1, 2] Map { "a": [1], "b": [3] } { rows: Map { "a": [1] } } { rows: Map { "a": [1] } }
+[1, 2] Leaf([1]) Leaf([1]) [1, 2]
+[1, 8] [1, 8] [1] { xs: [1] }

@@ -1,7 +1,7 @@
 //! Symbolic least type-class, finite-value and layout solutions for nominal applications.
 use crate::record_dependencies::{Analysis, solve};
 use crate::*;
-use canoa_base::IdVec;
+use canoa_base::{FxHashSet, IdVec};
 impl FileIr {
     pub fn finite_values(&self) -> Vec<bool> {
         solve(self, Analysis::Values)
@@ -19,7 +19,21 @@ impl FileIr {
                 _ => TypeClass::Owned,
             });
         }
+        for ((ty, _), class) in self.types.iter().zip(out.iter_mut()) {
+            if self.among(&self.unchanged, ty).is_some() {
+                *class = TypeClass::SharedHeap;
+            }
+        }
         out
+    }
+
+    /// The declaration of the type, or of the type inside the optional, when `decls` has it.
+    pub fn among(&self, decls: &FxHashSet<DeclId>, ty: TypeId) -> Option<DeclId> {
+        match self.types[ty] {
+            Type::Named { decl, .. } => decls.contains(&decl).then_some(decl),
+            Type::Optional(inner) => self.among(decls, inner),
+            _ => None,
+        }
     }
 }
 pub(crate) fn finite_layouts(ir: &FileIr) -> bool {

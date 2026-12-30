@@ -104,6 +104,15 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
         };
         body.stmts.iter().for_each(|stmt| fold.count(stmt));
         fold.block(body);
+        let names = crate::exits::Names {
+            target,
+            types: &ir.types,
+            decls: &ir.decls,
+            classes: &ir.classes,
+            locals,
+            changed: &fold.changed,
+        };
+        crate::exits::run(body, &names);
     }
 }
 

@@ -34,6 +34,10 @@ export fn main() {
 ";
 
 fn emit(target: Target, ownership: bool) -> String {
+    emit_source(SOURCE, target, ownership)
+}
+
+fn emit_source(source: &str, target: Target, ownership: bool) -> String {
     let (config, module) = match target {
         Target::Ts => (
             r#"{"src":"src","targets":{"ts":{"platform":"node"}}}"#,
@@ -47,7 +51,7 @@ fn emit(target: Target, ownership: bool) -> String {
     };
     let mut workspace = Workspace::new(1);
     workspace.set_text("canoa.json", config.into());
-    workspace.set_text("src/main.cn", SOURCE.into());
+    workspace.set_text("src/main.cn", source.into());
     let built = workspace.snapshot().build(&Request {
         files: Files::All,
         goal: Goal::Emit {
@@ -124,4 +128,46 @@ fn a_read_stays_before_the_move_of_its_local() {
 #[test]
 fn the_plain_form_keeps_each_temporary() {
     has(&emit(Target::Ts, false), "const cn_t1: number = a + b;");
+}
+
+const RECORDS: &str = "type Item = { name: string, tags: string[] }
+type State = { items: Item[], labels: string[] }
+type View = { labels: string[], first: Item }
+type Draft = { lines: string[] }
+fn view(state: State): View { return { labels: state.labels, first: state.items[0] } }
+fn edited(draft: Draft): Draft {
+  let next = draft
+  next.lines.push(`x`)
+  return next
+}
+enum Shape { Circle(r: float), Dot }
+fn area(s: Shape): float {
+  return match (s) {
+    .Circle(r) => 3.0 * r * r,
+    .Dot => 0.0,
+  }
+}
+export fn main() {
+  const state: State = { items: [{ name: `a`, tags: [`t`] }], labels: [`l`] }
+  const draft: Draft = { lines: [] }
+  print(`${view(state)} ${state} ${edited(draft)} ${draft} ${area(.Circle(1.0))}`)
+}
+";
+
+#[test]
+fn a_record_that_no_code_changes_has_no_copy() {
+    let ts = emit_source(RECORDS, Target::Ts, true);
+    has(&ts, "labels: state.labels");
+    has(&ts, "function cn_copy_Draft(");
+    assert!(!ts.contains("cn_copy_Item"), "{ts}");
+    let plain = emit_source(RECORDS, Target::Ts, false);
+    has(&plain, "function cn_copy_Item(");
+}
+
+#[test]
+fn an_arm_returns_the_result_of_the_function() {
+    let ts = emit_source(RECORDS, Target::Ts, true);
+    has(&ts, "return (3 * r) * r;");
+    has(&ts, "if ((s as Shape).kind === \"Circle\") {");
+    assert!(!ts.contains("cn_l1"), "{ts}");
 }

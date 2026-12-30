@@ -1,0 +1,23 @@
+main.cn:14:12  copy  param-stored  a list of int  r.xs
+main.cn:21:34  copy  param-stored  a list of int  r.xs
+main.cn:41:18  copy  param-stored  a list of int  xs
+main.cn:42:29  copy  param-stored  a list of int  b
+main.cn:50:16  copy  used-later  a list of int  base.xs
+main.cn:50:46  copy  param-stored  a list of int  base.xs
+main.cn:57:14  copy  used-later  one State  state
+main.cn:73:22  copy  used-later  a list of int  { ...out, n: 2 }
+main.cn:77:18  copy  changes-while-viewed  one Below  below
+main.cn:82:17  copy  changes-while-viewed  a list of Row  rows
+main.cn:90:14  copy  changes-while-viewed  one Mut  m
+main.cn:95:16  copy  changes-while-viewed  one Own  own
+main.cn:100:23  copy  used-later  a list of int  { ...held }
+main.cn:101:12  copy  used-later  a list of int  held.xs
+main.cn:108:27  copy  used-later  a list of int[]  { ...nested }
+main.cn:109:15  copy  cannot-move  one int[]?  nested.rows.first()
+main.cn:111:16  copy  cannot-move  a list of int  nested.rows[1]
+main.cn:116:16  copy  changes-while-viewed  one Taken  taken
+main.cn:119:17  copy  used-later  a list of int  sorted
+main.cn:124:13  copy  cannot-move  a list of int  table.rows.get("a")!
+main.cn:126:14  copy  used-later  a map of string to int[]  table.rows
+main.cn:137:21  copy  used-later  one Base  base
+22 copies: used-later 9, cannot-move 3, changes-while-viewed 5, param-stored 5

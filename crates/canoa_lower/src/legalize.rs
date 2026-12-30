@@ -235,10 +235,13 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
         }
     }
     ir.legal_for = Some(caps.target);
+    let copies = crate::copy_entries::note(&ir);
     if ir.options.ownership {
+        if matches!(caps.target, Target::Ts | Target::Kotlin) {
+            crate::frozen::run(&mut ir);
+        }
         crate::fold::run(&mut ir, caps.target);
     }
-    let copies = crate::copy_entries::note(&ir);
     crate::locals::run(&mut ir, !caps.code_after_never || input.options.tests);
     crate::cleanup::run(&mut ir, caps);
     crate::copy_entries::drop_lost(&mut ir, copies);

@@ -1,0 +1,139 @@
+// A record of a private type that no code changes can stand behind two names (toolchain/ir.md, section 11.3, step 18).
+// Each other type here has one change that must not reach a second value.
+
+// Nothing changes these.
+type Meta = { owner: string, labels: string[] }
+type State = { items: string[], meta: Meta, version: int }
+fn next(state: State, name: string): State {
+  return { ...state, items: state.items.concat([name]), version: state.version + 1 }
+}
+
+// A list leaves the record and changes.
+type Left = { xs: int[] }
+fn leave(r: Left): int[] {
+  let xs = r.xs
+  xs.push(9)
+  return xs
+}
+
+// The whole record is a view model, and its list leaves by a result.
+type Out = { xs: int[], n: int }
+fn lists(r: Out): int[] { return r.xs }
+
+// A write below an optional, in a loop, by an `&` parameter, by a method and in a closure.
+type Below = { inner: Inner?, n: int }
+type Inner = { xs: int[] }
+type Row = { xs: int[], n: int }
+type Mut = { xs: int[] }
+fn grow(&m: Mut) { m.xs.push(1) }
+type Own = { xs: int[] }
+impl Own {
+  fn add(&self, x: int) { self.xs.push(x) }
+}
+type Held = { xs: int[] }
+type Nested = { rows: int[][] }
+type Taken = { xs: int[] }
+type Table = { rows: Map<string, int[]> }
+
+enum Tree { Leaf(xs: int[]), Pair(a: int[], b: int[]) }
+fn leaf(t: Tree): int[] {
+  return match (t) {
+    .Leaf(xs) => xs,
+    .Pair(a, b) => a.concat(b),
+  }
+}
+
+// A lambda keeps the part that the new record also holds.
+type Pair = { xs: int[], f: () => int[] }
+type Base = { xs: int[] }
+fn pair(base: Base): Pair {
+  return { xs: base.xs, f: () => { let own = base.xs; own.push(8); return own } }
+}
+
+export fn main() {
+  let state: State = { items: ["a"], meta: { owner: "me", labels: ["x"] }, version: 0 }
+  let old: State[] = []
+  for (const i of 0..<3) {
+    old.push(state)
+    state = next(state, `n${i}`)
+  }
+  print(old)
+  print(state)
+  let labels = state.meta.labels
+  const meta: Meta = { owner: "you", labels: labels }
+  print(meta)
+
+  const left: Left = { xs: [1] }
+  const left2 = left
+  print(`${leave(left)} ${left} ${left2}`)
+
+  const out: Out = { xs: [1], n: 1 }
+  let got = lists(out)
+  got.push(2)
+  const again: Out = { ...out, n: 2 }
+  print(`${got} ${out} ${again}`)
+
+  let below: Below = { inner: { xs: [1] }, n: 0 }
+  const below2 = below
+  below.inner!.xs.push(2)
+  print(`${below} ${below2}`)
+
+  let rows: Row[] = [{ xs: [1], n: 1 }, { xs: [2], n: 2 }]
+  const rows2 = rows
+  for (&row of rows) {
+    row.xs.push(0)
+    row.n += 1
+  }
+  print(`${rows} ${rows2}`)
+
+  let m: Mut = { xs: [] }
+  const m2 = m
+  grow(&m)
+  print(`${m} ${m2}`)
+
+  let own: Own = { xs: [] }
+  const own2 = own
+  own.add(4)
+  print(`${own} ${own2}`)
+
+  const held: Held = { xs: [1] }
+  const held2: Held = { ...held }
+  let xs = held.xs
+  const push = (x: int) => { xs.push(x) }
+  push(5)
+  push(6)
+  print(`${xs} ${held} ${held2}`)
+
+  const nested: Nested = { rows: [[1], [2]] }
+  const nested2: Nested = { ...nested }
+  let first = nested.rows.first() ?? []
+  first.push(7)
+  let second = nested.rows[1]
+  second.push(8)
+  print(`${first} ${second} ${nested} ${nested2}`)
+
+  let taken: Taken = { xs: [3, 1, 2] }
+  const kept = taken
+  let sorted = taken.xs
+  sorted.sort()
+  taken = { xs: sorted }
+  print(`${sorted} ${taken} ${kept}`)
+
+  const table: Table = { rows: Map([["a", [1]]]) }
+  const table2 = table
+  let row = table.rows.get("a")!
+  row.push(2)
+  let copy = table.rows
+  copy.set("b", [3])
+  print(`${row} ${copy} ${table} ${table2}`)
+
+  const tree: Tree = .Leaf([1])
+  const tree2 = tree
+  let part = leaf(tree)
+  part.push(2)
+  print(`${part} ${tree} ${tree2} ${leaf(.Pair([1], [2]))}`)
+
+  const base: Base = { xs: [1] }
+  const both = pair(base)
+  print(`${both.f()} ${both.f()} ${both.xs} ${base}`)
+}

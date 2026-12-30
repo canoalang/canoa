@@ -685,6 +685,7 @@ pub(crate) fn module_with(path: &str, others: Vec<OtherItem>, items: Vec<ItemKin
         copy_fns: Vec::new(),
         proved_by_facts: Default::default(),
         place_changes: Default::default(),
+        unchanged: Default::default(),
         warnings: Vec::new(),
         legal_for: Some(Target::Kotlin),
     }

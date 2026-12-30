@@ -272,6 +272,9 @@ pub struct FileIr {
     /// names the place of the value again and the program can see the order (rows 14 and 26 of
     /// `legalize`).
     pub place_changes: FxHashSet<Span>,
+    /// The own types of which `legalize` proved, for TypeScript and Kotlin, that no code changes a part of a value. Their
+    /// class is shared heap.
+    pub unchanged: FxHashSet<DeclId>,
     /// W1 and W2 of VAL13 and the lints and hints of VAL9 (TOOL2). Never an error.
     pub warnings: Vec<Diagnostic>,
     /// The target that `legalize` prepared this IR for; `None` after step 5.

@@ -494,6 +494,15 @@ pub(crate) fn walk_block(block: &mut i::Block, visit: &mut impl FnMut(&mut i::Ex
         }
     }
 }
+/// [`walk_block`], and the captures of each function value.
+pub(crate) fn walk_captures(block: &mut i::Block, visit: &mut impl FnMut(&mut i::Expr)) {
+    walk_block(block, &mut |value| {
+        if let i::ExprKind::FnRef(_, captures) = &mut value.kind {
+            (captures.iter_mut()).for_each(|capture| walk_expr(capture, visit));
+        }
+        visit(value);
+    });
+}
 fn walk_place(place: &mut i::Place, visit: &mut impl FnMut(&mut i::Expr)) {
     for step in &mut place.steps {
         if let i::Step::Index { index, .. } = step {
