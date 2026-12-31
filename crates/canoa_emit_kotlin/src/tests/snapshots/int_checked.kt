@@ -28,7 +28,7 @@ fun main() {
     cnPrint { cn_o -> cn_o.append((a * b)) }
     cnPrint { cn_o -> cn_o.append((a - b)) }
     cnPrint { cn_o -> cn_o.append(cnIdxCheckedAdd(a, b)) }
-    cnPrint { cn_o -> cn_o.append(cnIdxAdd(a, b)) }
+    cnPrint { cn_o -> cn_o.append((a + b)) }
     cnPrint { cn_o -> cn_o.append(cnIdxCheckedMul(a, b)) }
     cnPrint { cn_o -> cn_o.append(cnIdxMul(a, b)) }
     cnPrint { cn_o -> cn_o.append((a / 2L)) }

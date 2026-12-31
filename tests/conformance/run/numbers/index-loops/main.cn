@@ -1,0 +1,116 @@
+// The index work of a loop (ir.md, section 11.3, step 21): a product that the loop does not change stands before
+// it, and `c[i] += v` checks its index one time. Each program that leaves a list still traps at the same place.
+fn cell(rows: int, cols: int, &c: float[], b: float[]) {
+  for (const i of 0..<rows) {
+    for (const j of 0..<cols) {
+      c[i * cols + j] += b[i * cols + j] * 2.0
+    }
+  }
+}
+
+fn zero(xs: int[], a: int, b: int): int {
+  let total = 0
+  if (a < 0 || b < 0) { return -1 }
+  // The product leaves every range, and no round reads it.
+  for (const j of 0..<xs.length) { total += xs[a * b + j] }
+  return total
+}
+
+fn histogram(values: int[], size: int): int[] {
+  let counts = Array.filled(size, 0)
+  for (const value of values) { counts[value % size] += 1 }
+  return counts
+}
+
+fn swapped(n: int): int[] {
+  let xs = [1, 2, 3, 4]
+  let i = 0
+  while (i < n) {
+    xs[i] *= 10
+    xs[i] -= i
+    xs[xs[i] % 4] += xs[i]
+    i += 1
+  }
+  return xs
+}
+
+fn shrink(&xs: int[]): int {
+  xs.pop()
+  return 5
+}
+
+fn changed() {
+  let xs = [1, 2, 3]
+  const old = xs[1]
+  xs[1] = old + 1
+  let ys = xs
+  xs = [7]
+  ys[2] += xs[0]
+  print(`${xs} ${ys}`)
+}
+
+fn optional() {
+  let xs: int?[] = [null, 2, null]
+  for (const i of 0..<3) { xs[i] = (xs[i] ?? 0) + 1 }
+  print(xs)
+  let names = ["a", "b"]
+  names[1] += "c"
+  names[0] = names[0] + names[1]
+  print(names)
+}
+
+fn named(n: int): int {
+  let xs = Array.filled(n * n, 1)
+  let total = 0
+  for (const i of 0..<n) {
+    for (const j of 0..<n) {
+      const row = i * n
+      xs[row + j] += row
+      total += xs[row + j] + i * n
+    }
+  }
+  return total
+}
+
+fn moving(n: int): int {
+  let step = 1
+  let total = 0
+  let xs = Array.filled(100, 1)
+  for (const i of 0..<n) {
+    for (const j of 0..<n) {
+      total += xs[i * step + j]
+      step += 1
+      if (step > 5) { step = 1 }
+    }
+  }
+  return total
+}
+
+type Grid = { cells: int[], width: int }
+
+fn fields(): Grid {
+  let grid: Grid = { cells: [0, 0, 0, 0], width: 2 }
+  for (const y of 0..<2) {
+    for (const x of 0..<grid.width) { grid.cells[y * grid.width + x] += y * 10 + x }
+  }
+  return grid
+}
+
+export fn main(args: string[]) {
+  let c = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  cell(2, 3, &c, [1.0, 1.0, 1.0, 2.0, 2.0, 2.0])
+  print(c)
+  print(zero([], int.MAX, int.MAX))
+  print(zero([4, 5], 0, int.MAX))
+  print(histogram([1, 2, 3, 4, 5, 6, 7, 1], 4))
+  print(swapped(3))
+  changed()
+  optional()
+  print(named(3))
+  print(moving(4))
+  print(fields())
+  let xs = [1, 2, 3]
+  xs[0] += shrink(&xs)
+  print(xs)
+  print(zero([1, 2], int.MAX, int.MAX))
+}

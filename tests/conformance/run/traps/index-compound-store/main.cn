@@ -1,0 +1,13 @@
+// `xs[i] += v` checks its index one time, in the read (ir.md, section 11.3, step 21). The index of the last call is
+// the length of the list, so the read traps, and nothing is stored.
+fn add(&xs: float[], i: int, v: float) {
+  xs[i] += v
+}
+
+export fn main() {
+  let xs = [1.0, 2.0]
+  add(&xs, 1, 0.5)
+  print(xs)
+  add(&xs, 2, 0.5)
+  print("not reached")
+}

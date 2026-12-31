@@ -89,12 +89,15 @@ private fun indexes(): Int {
         result { cnIdxCheckedMul(94906265L, 94906265L).toString() } to "9007199136250225",
         result { cnIdxCheckedMul(94906266L, 94906266L).toString() } to "trap: index out of range",
         result { cnIdxCheckedMul(1L shl 53, 1L shl 12).toString() } to "trap: index out of range",
-        result { cnIdxAdd(CN_MAX_INT, 1L).toString() } to "9007199254740992",
-        result { cnIdxAdd(Long.MAX_VALUE, 1L).toString() } to "trap: index out of range",
-        result { cnIdxAdd(Long.MAX_VALUE, Long.MAX_VALUE).toString() } to "trap: index out of range",
-        result { cnIdxMul(1L shl 53, 1L shl 9).toString() } to "4611686018427387904",
-        result { cnIdxMul(1L shl 53, 1L shl 12).toString() } to "trap: index out of range",
-        result { cnIdxMul(-1L, Long.MIN_VALUE).toString() } to "trap: index out of range",
+        result { cnIdxMul(46341L, 46341L).toString() } to "2147483648",
+        result { cnIdxMul(46340L, 46340L).toString() } to "2147395600",
+        result { cnIdxMul(1L shl 53, 1L shl 9).toString() } to "2147483648",
+        result { cnIdxMul(1L shl 53, 1L shl 12).toString() } to "2147483648",
+        result { cnIdxMul(CN_MAX_INT, 0L).toString() } to "0",
+        result { cnIndex(1L, 2).toString() } to "1",
+        result { cnIndex(2L, 2).toString() } to "trap: index out of range",
+        result { cnIndex(-1L, 2).toString() } to "trap: index out of range",
+        result { cnIndex((1L shl 32) + 1L, 2).toString() } to "trap: index out of range",
         result { cnIntMul(1L shl 53, 1L shl 12).toString() } to "trap: integer overflow",
         result { cnIntIn(CN_MAX_INT).toString() } to "9007199254740991",
         result { cnIntIn(-CN_MAX_INT - 1L).toString() } to "trap: conversion out of range",
@@ -399,7 +402,7 @@ private fun trap(name: String): Int =
             "rem" -> cnIntRem(1L, 0L)
             "exponent" -> cnIntPow(2L, -1L)
             "conversion" -> cnIntFromFloat(Double.NaN)
-            "index" -> cnIdxAdd(Long.MAX_VALUE, 1L)
+            "index" -> cnIndex(Long.MAX_VALUE, 1).toLong()
             "assert" -> {
                 cnAssert(false, "not written")
                 0L

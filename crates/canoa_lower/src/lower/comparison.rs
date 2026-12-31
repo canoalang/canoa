@@ -646,6 +646,7 @@ impl Module<'_> {
                     let step = i::Step::Index {
                         index: Box::new(read(counter, INT, origin)),
                         check: i::IndexCheck {
+                            passed: false,
                             elem_may_be_null: matches!(
                                 self.out.types[*element],
                                 i::Type::Optional(_) | i::Type::Param(_)

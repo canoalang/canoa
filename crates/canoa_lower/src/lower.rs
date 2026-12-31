@@ -1768,6 +1768,7 @@ impl Module<'_> {
                         steps: vec![i::Step::Index {
                             index: Box::new(index),
                             check: i::IndexCheck {
+                                passed: false,
                                 elem_may_be_null: matches!(
                                     self.out.types[element],
                                     i::Type::Optional(_) | i::Type::Param(_)
@@ -3746,6 +3747,7 @@ impl<'a, 'b> Function<'a, 'b> {
                 i::Step::Index {
                     index: Box::new(index),
                     check: i::IndexCheck {
+                        passed: false,
                         elem_may_be_null: matches!(
                             self.ctx.out.types[element],
                             i::Type::Optional(_) | i::Type::Param(_)
@@ -5898,7 +5900,10 @@ impl<'a, 'b> Function<'a, 'b> {
         );
         let step = i::Step::Index {
             index: Box::new(self.read(index, origin)),
-            check: i::IndexCheck { elem_may_be_null },
+            check: i::IndexCheck {
+                passed: false,
+                elem_may_be_null,
+            },
         };
         let value = equality::project(array, step, element);
         let value = self.convert_and_store(value, element, true);
@@ -7005,6 +7010,7 @@ impl<'a, 'b> Function<'a, 'b> {
             i::Step::Index {
                 index: Box::new(self.read(counter, origin)),
                 check: i::IndexCheck {
+                    passed: false,
                     elem_may_be_null: matches!(
                         self.ctx.out.types[element],
                         i::Type::Optional(_) | i::Type::Param(_)
@@ -7382,7 +7388,10 @@ impl<'a, 'b> Function<'a, 'b> {
                     let index = self.temp(index, out);
                     i::Step::Index {
                         index: Box::new(index),
-                        check: i::IndexCheck { elem_may_be_null },
+                        check: i::IndexCheck {
+                            passed: false,
+                            elem_may_be_null,
+                        },
                     }
                 }
             })

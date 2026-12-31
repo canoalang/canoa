@@ -8,6 +8,8 @@
 //!
 //! Every target takes numbers, `bool` and new values of these. Swift and Kotlin also take the calls whose result is of
 //! a shared type, and TypeScript takes each value. On Rust a call in an argument can meet a borrow.
+mod indices;
+
 use crate::legalize::{Seen, blocks_mut, walk_names};
 use canoa_base::{FxHashMap, IdVec, Target};
 use canoa_ir::walk::{children, children_mut, each_part, statement_values, statement_values_mut};
@@ -89,14 +91,14 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
                 init: StateInit::Lazy(body),
                 locals,
                 ..
-            }) => (body, &*locals),
+            }) => (body, locals),
             _ => continue,
         };
         let mut fold = Fold {
             target,
             types: &ir.types,
             classes: &ir.classes,
-            locals,
+            locals: &*locals,
             own: &own,
             others: &others,
             uses: vec![0; locals.len()],
@@ -113,6 +115,29 @@ pub(crate) fn run(ir: &mut FileIr, target: Target) {
             changed: &fold.changed,
         };
         crate::exits::run(body, &names);
+        if matches!(target, Target::Ts | Target::Kotlin) {
+            let mut indices = indices::Indices {
+                fold: &fold,
+                new: Vec::new(),
+                last: (locals.iter())
+                    .filter_map(|(_, local)| match local.name {
+                        Name::Temp { n, .. } => Some(n),
+                        _ => None,
+                    })
+                    .max()
+                    .unwrap_or(0),
+            };
+            let mut scope: Vec<LocalId> = (locals.iter())
+                .filter(|(_, local)| local.kind == LocalKind::Param)
+                .map(|(id, _)| id)
+                .collect();
+            // The checks read the locals of the function, so they come before the new ones of the products.
+            indices.checks(body);
+            indices.products(body, &mut scope);
+            for local in indices.new {
+                locals.push(local);
+            }
+        }
     }
 }
 

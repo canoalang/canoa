@@ -1889,7 +1889,7 @@ A place is printed from its root and its steps (`../toolchain/ir.md`, section 4.
 | `Unwrap { proved: false }` | `(x ?: cnNullTrap())` | (a prefix only) |
 | `Unwrap { proved: true }` | `x!!`; `x as T` on the type `Optional(Param(i))` (section 7.7) | (a prefix only) |
 
-`cnIndex(i, n)` tests `0 <= i < n` and returns the `Int` index (ERR4; `../language/numbers-and-text.md`, section 6.6). Its `Int` overload takes a `Counter32` counter and the index of `withIndex()` (section 7.4).
+`cnIndex(i, n)` tests `0 <= i < n` and returns the `Int` index (ERR4; `../language/numbers-and-text.md`, section 6.6). Its `Int` overload takes a `Counter32` counter and the index of `withIndex()` (section 7.4). Where a read and a store of the same element follow each other, `val t: Int = cnIndex(i, xs.size)` stands before them and both use `t` (`../toolchain/ir.md`, section 11.3, step 21).
 
 | Assignment | Kotlin |
 | --- | --- |
@@ -3148,7 +3148,7 @@ The part `json` also holds `cn_jsonw_Result` and `cn_jsonr_Result`; these functi
 | --- | --- | --- |
 | `CN_INT_MAX` | `const val CN_INT_MAX: Long = 9007199254740991L` | 2^53 - 1 (NUM1) |
 | checked `int` operations | `cnIntAdd(a: Long, b: Long): Long`, `cnIntSub`, `cnIntMul`, `cnIntDiv`, `cnIntRem`, `cnIntPow` (the same signature) | section 8; `cnIntMul` tests `Math.multiplyHigh` and the range; for a second factor from -1024 to 1024 the range test alone is exact, so with a small constant factor the JIT leaves the other test out |
-| index operations | `cnIdxAdd(a: Long, b: Long): Long`, `cnIdxMul`, `cnIdxCheckedAdd`, `cnIdxCheckedMul` | `../language/numbers-and-text.md`, section 3.3.7 |
+| index operations | `cnIdxMul(a: Long, b: Long): Long`, `cnIdxCheckedAdd`, `cnIdxCheckedMul` | `../language/numbers-and-text.md`, section 3.3.7 |
 | `cnIndex` | `cnIndex(i: Long, n: Int): Int`, `cnIndex(i: Int, n: Int): Int` | the index test: traps with `index out of range` unless `0 <= i < n` |
 | float to `int` | `cnIntFromFloat(x: Double): Long`, `cnRoundHalfUp(x: Double): Double` | traps with `conversion out of range` for a NaN, an infinity and a value outside the range of `int` |
 | order of floats | `cnFloatCompare(a: Double, b: Double): Long`, `cnF32Compare(a: Float, b: Float): Long` | VAL10: `-0.0` equals `0.0`, a NaN is above every number and equal to a NaN |
@@ -4646,8 +4646,11 @@ fun cnIntAdd(a: Long, b: Long): Long {
 }
 
 fun cnIndex(i: Long, n: Int): Int {
-    if (i < 0L || i >= n) cnTrap("index out of range")
-    return i.toInt()
+    try {
+        return java.util.Objects.checkIndex(i, n.toLong()).toInt()
+    } catch (e: IndexOutOfBoundsException) {
+        cnTrap("index out of range")
+    }
 }
 
 fun cnIndex(i: Int, n: Int): Int {

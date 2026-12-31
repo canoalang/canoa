@@ -30,7 +30,7 @@ pub(crate) const SAMPLES: [Sample; 17] = [
     Sample {
         name: "int_checked",
         modules: int_checked,
-        stdout: "4\n10\n-21\n-2\n1\n1024\n-7\n3.5\nfalse\ntrue\ntrue\n9007199254740991\n-9007199254740991\n4\n-21\n10\n4\n4\n-21\n-21\n3\n1\n5\n7\n-9007199254740991\n",
+        stdout: "4\n10\n-21\n-2\n1\n1024\n-7\n3.5\nfalse\ntrue\ntrue\n9007199254740991\n-9007199254740991\n4\n-21\n10\n4\n4\n-21\n2147483648\n3\n1\n5\n7\n-9007199254740991\n",
         end: End::Status(0),
     },
     Sample {

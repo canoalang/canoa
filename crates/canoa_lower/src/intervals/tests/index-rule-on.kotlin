@@ -17,7 +17,7 @@ fun sum(xs: MutableList<Long>, p: Long, q: Long): Long {
     if (p < 0L || q < 0L) {
         return -1L
     }
-    val cn_t1: Long = cnIdxAdd(p, q)
+    val cn_t1: Long = (p + q)
     return cnIdx(xs, cn_t1)
 }
 
@@ -45,17 +45,21 @@ fun matmul(a: MutableList<Double>, b: MutableList<Double>, c: MutableList<Double
     val cn_t1: Long = n
     for (i in 0L until cn_t1) {
         val cn_t2: Long = n
+        val cn_t3: Long = cnIdxMul(i, n)
         for (k in 0L until cn_t2) {
-            val cn_t3: Long = cnIdxAdd(cnIdxMul(i, n), k)
-            val aik: Double = cnIdx(a, cn_t3)
-            val cn_t4: Long = n
-            for (j in 0L until cn_t4) {
-                val cn_t5: Long = cnIdxAdd(cnIdxMul(i, n), j)
-                val cn_t6: Double = cnIdx(c, cn_t5)
-                val cn_t7: Long = cnIdxAdd(cnIdxMul(k, n), j)
-                val cn_t8: Double = cnIdx(b, cn_t7)
-                val cn_t9: Double = cn_t6 + aik * cn_t8
-                c[cnIndex(cn_t5, c.size)] = cn_t9
+            val cn_t4: Long = (cn_t3 + k)
+            val aik: Double = cnIdx(a, cn_t4)
+            val cn_t5: Long = n
+            val cn_t6: Long = cn_t3
+            val cn_t7: Long = cnIdxMul(k, n)
+            for (j in 0L until cn_t5) {
+                val cn_t8: Long = (cn_t6 + j)
+                val cn_t9: Int = cnIndex(cn_t8, c.size)
+                val cn_t10: Double = c[cn_t9]
+                val cn_t11: Long = (cn_t7 + j)
+                val cn_t12: Double = cnIdx(b, cn_t11)
+                val cn_t13: Double = cn_t10 + aik * cn_t12
+                c[cn_t9] = cn_t13
             }
         }
     }

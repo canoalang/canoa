@@ -327,13 +327,14 @@ impl Dump<'_> {
     fn local(&self, id: LocalId) -> String {
         let l = &self.locals[id];
         format!(
-            "{}: {}{}{}{}{}{}{}",
+            "{}: {}{}{}{}{}{}{}{}",
             name(&l.name),
             ty(self.ir, l.ty),
             flag(l.repr == LocalRepr::Builder, "builder"),
             flag(l.repr == LocalRepr::View, "view"),
             flag(l.repr == LocalRepr::Parts, "parts"),
             flag(l.repr == LocalRepr::Copied, "copied"),
+            flag(matches!(l.repr, LocalRepr::Position(_)), "position"),
             flag(l.unused, "unused"),
             match l.counter {
                 None => "",
@@ -391,6 +392,7 @@ impl Dump<'_> {
                         "[{}]{}",
                         self.expr(index, 0),
                         flag(check.elem_may_be_null, "nullable-element")
+                            + &flag(check.passed, "passed")
                     ));
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }

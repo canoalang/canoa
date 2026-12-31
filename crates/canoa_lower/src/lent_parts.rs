@@ -163,6 +163,7 @@ impl<'a> Splitter<'a> {
                 element.steps.push(Step::Index {
                     index: Box::new(over.clone()),
                     check: IndexCheck {
+                        passed: false,
                         elem_may_be_null: false,
                     },
                 });

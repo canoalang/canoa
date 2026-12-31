@@ -51,11 +51,12 @@ fun matmul(a: MutableList<Double>, b: MutableList<Double>, c: MutableList<Double
             val cn_t4: Long = n
             for (j in 0L until cn_t4) {
                 val cn_t5: Long = cnIdxCheckedAdd(cnIdxCheckedMul(i, n), j)
-                val cn_t6: Double = cnIdx(c, cn_t5)
-                val cn_t7: Long = cnIdxCheckedAdd(cnIdxCheckedMul(k, n), j)
-                val cn_t8: Double = cnIdx(b, cn_t7)
-                val cn_t9: Double = cn_t6 + aik * cn_t8
-                c[cnIndex(cn_t5, c.size)] = cn_t9
+                val cn_t6: Int = cnIndex(cn_t5, c.size)
+                val cn_t7: Double = c[cn_t6]
+                val cn_t8: Long = cnIdxCheckedAdd(cnIdxCheckedMul(k, n), j)
+                val cn_t9: Double = cnIdx(b, cn_t8)
+                val cn_t10: Double = cn_t7 + aik * cn_t9
+                c[cn_t6] = cn_t10
             }
         }
     }

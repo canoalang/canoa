@@ -1795,6 +1795,7 @@ fn split_parts_stay_views_until_they_escape() {
         let index = canoa_ir::Step::Index {
             index: Box::new(int(i)),
             check: canoa_ir::IndexCheck {
+                passed: false,
                 elem_may_be_null: false,
             },
         };

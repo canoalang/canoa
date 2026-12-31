@@ -333,7 +333,7 @@ fn block_jump(body: &Block, depth: usize, target: Target) -> bool {
     })
 }
 /// Whether both are the same place, with no index that runs code.
-fn same_place(a: &Place, b: &Place) -> bool {
+pub(crate) fn same_place(a: &Place, b: &Place) -> bool {
     a.root == b.root
         && a.steps.len() == b.steps.len()
         && a.steps.iter().zip(&b.steps).all(|steps| match steps {

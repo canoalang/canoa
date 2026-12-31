@@ -43,20 +43,20 @@ export function matmul(a: number[], b: number[], c: number[], n: number): void {
   const cn_t1: number = n;
   for (let i = 0; i < cn_t1; i++) {
     const cn_t2: number = n;
+    const cn_t3: number = (i * n);
     for (let k = 0; k < cn_t2; k++) {
-      const cn_t3: number = (i * n);
       const cn_t4: number = (cn_t3 + k);
       const aik: number = (a[cn_t4] ?? cn_indexTrap());
       const cn_t5: number = n;
+      const cn_t6: number = cn_t3;
+      const cn_t7: number = (k * n);
       for (let j = 0; j < cn_t5; j++) {
-        const cn_t6: number = (i * n);
-        const cn_t7: number = (cn_t6 + j);
-        const cn_t8: number = (c[cn_t7] ?? cn_indexTrap());
-        const cn_t9: number = (k * n);
-        const cn_t10: number = (cn_t9 + j);
+        const cn_t8: number = (cn_t6 + j);
+        const cn_t9: number = (c[cn_t8] ?? cn_indexTrap());
+        const cn_t10: number = (cn_t7 + j);
         const cn_t11: number = (b[cn_t10] ?? cn_indexTrap());
-        const cn_t12: number = cn_t8 + (aik * cn_t11);
-        c[((cn_t7) >= 0 && (cn_t7) < c.length ? (cn_t7) : cn_indexTrap())] = cn_t12;
+        const cn_t12: number = cn_t9 + (aik * cn_t11);
+        c[cn_t8] = cn_t12;
       }
     }
   }

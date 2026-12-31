@@ -1034,6 +1034,7 @@ fn array_sample() -> FileIr {
     place.steps.push(Step::Index {
         index: Box::new(lit(0)),
         check: IndexCheck {
+            passed: false,
             elem_may_be_null: false,
         },
     });

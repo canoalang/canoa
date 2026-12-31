@@ -111,6 +111,7 @@ fn indexed_guard(
                 steps: vec![i::Step::Index {
                     index: Box::new(call(index, Vec::new(), integer)),
                     check: i::IndexCheck {
+                        passed: false,
                         elem_may_be_null: false,
                     },
                 }],

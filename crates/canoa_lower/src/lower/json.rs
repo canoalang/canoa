@@ -1087,6 +1087,7 @@ impl Codec<'_, '_> {
             i::Step::Index {
                 index: Box::new(self.read(counter)),
                 check: i::IndexCheck {
+                    passed: false,
                     elem_may_be_null: matches!(
                         self.ctx.out.types[element],
                         i::Type::Optional(_) | i::Type::Param(_)

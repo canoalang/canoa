@@ -3228,7 +3228,12 @@ impl<'a> Printer<'a> {
                     let index = index_writer.finish("".into());
                     w = CodeWriter::new(INDENT);
                     self.used.set(self.used.get() | 1 << Rt::IndexTrap as u32);
-                    if store && position + 1 == place.steps.len() {
+                    if store && check.passed {
+                        w.append(&text);
+                        w.text("[");
+                        w.append(&index);
+                        w.text("]");
+                    } else if store && position + 1 == place.steps.len() {
                         w.append(&text);
                         w.text("[((");
                         w.append(&index);
