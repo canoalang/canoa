@@ -27,6 +27,7 @@ The values of indigo and alabaster are estimates from the brand images. Each tex
 | `brand/canoa-app-icon.svg` | The source of the extension icon: the mark on a compass |
 | `brand/canoa-favicon-16.svg` | The favicon, from 16 to 48 pixels |
 | `../editors/vscode/images/file-light.svg`, `file-dark.svg` | The icon of a `.cn` or `.canoa` file, on a grid of 16 pixels |
+| `../editors/zed/icons/file-light.svg`, `file-dark.svg` | The same icons for Zed, whose extension cannot use a file outside its folder |
 
 1. A small icon uses the simple mark, with a wider hull and lines on whole pixels. The full mark turns gray at 16 pixels.
 2. An interface does not use the wood version of the logo.

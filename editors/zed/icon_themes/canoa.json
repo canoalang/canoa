@@ -1,0 +1,19 @@
+{
+  "$schema": "https://zed.dev/schema/icon_themes/v0.3.0.json",
+  "name": "Canoa",
+  "author": "Canoa contributors",
+  "themes": [
+    {
+      "name": "Canoa Light",
+      "appearance": "light",
+      "file_suffixes": { "cn": "canoa", "canoa": "canoa" },
+      "file_icons": { "canoa": { "path": "./icons/file-light.svg" } }
+    },
+    {
+      "name": "Canoa Dark",
+      "appearance": "dark",
+      "file_suffixes": { "cn": "canoa", "canoa": "canoa" },
+      "file_icons": { "canoa": { "path": "./icons/file-dark.svg" } }
+    }
+  ]
+}

@@ -1148,6 +1148,7 @@ The Zed extension comes at M6, after the syntax is frozen (TOOL8, ROAD). It is R
 | `editors/zed/languages/canoa/runnables.scm` | the run buttons |
 | `editors/zed/languages/canoa/tasks.json` | the tasks, with the tags of `runnables.scm` |
 | `editors/zed/snippets/canoa.json` | the snippets of section 6.7 |
+| `editors/zed/icon_themes/canoa.json`, `editors/zed/icons/` | the icon themes `Canoa Light` and `Canoa Dark`: the icon of a Canoa file, and the icons of Zed for all other files. The user chooses them, because Zed has no icon for a language |
 | `editors/zed/LICENSE` | the license of the repository; Zed requires it in the folder of the extension |
 | `editors/zed/README.md` | what the extension does and how it finds the binary |
 

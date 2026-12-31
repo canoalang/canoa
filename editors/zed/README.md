@@ -46,6 +46,17 @@ buttons:
 ]
 ```
 
+## The icon of a Canoa file
+
+Zed takes the icon of a file only from the icon theme that you choose. The themes `Canoa Light` and `Canoa Dark` add the
+Canoa logo to `.cn` and `.canoa` files, and keep the icons of Zed for everything else:
+
+```json
+{
+  "icon_theme": { "mode": "system", "light": "Canoa Light", "dark": "Canoa Dark" }
+}
+```
+
 ## Optional settings
 
 Semantic colors and inlay hints are off by default in Zed, and an extension cannot turn them on:
