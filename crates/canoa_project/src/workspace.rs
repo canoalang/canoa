@@ -152,6 +152,22 @@ impl Workspace {
         self.last = None;
     }
 
+    /// The snapshot of the sources with no build unit: its lines are those of the files. The unit of
+    /// the workspace stays.
+    pub fn whole(&mut self) -> Arc<Snapshot> {
+        let side = std::mem::take(&mut self.side);
+        for (path, text) in self.raw.clone() {
+            let file = self.id(&path);
+            self.set_placed(file, &path, text);
+        }
+        self.place_errors.clear();
+        self.project_changed = true;
+        self.changed = true;
+        let snapshot = self.snapshot();
+        self.set_side(side);
+        snapshot
+    }
+
     pub fn set_root_folder(&mut self, path: &str) {
         if self.root_folder.as_ref() != path {
             self.root_folder = path.into();

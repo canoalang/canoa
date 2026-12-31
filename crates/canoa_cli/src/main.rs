@@ -661,7 +661,38 @@ fn execute(args: &Args, cwd: &Path, report: &mut Report) -> Result<(), Failure> 
     if let Command::Fix { files } = &args.command {
         return fix::execute(&mut workspace, &root, cwd, files, report);
     }
-    build_snapshot(args, &root, cwd, &snapshot, report)
+    let result = build_snapshot(args, &root, cwd, &snapshot, report);
+    at_source(args, &mut workspace, report);
+    result
+}
+
+/// An inline server function stands at the end of the text that the compiler reads (proposal B-06).
+/// When a file with one has an error, the report gives the errors of the sources, with their lines.
+fn at_source(args: &Args, workspace: &mut Workspace, report: &mut Report) {
+    let Some(snapshot) = &report.snapshot else {
+        return;
+    };
+    let lifted = |(file, d): &(FileId, Diagnostic)| {
+        d.severity == Severity::Error && canoa_project::has_lifted(&snapshot.text(*file))
+    };
+    if !report.diagnostics.iter().any(lifted) {
+        return;
+    }
+    let whole = workspace.whole();
+    let built = whole.build(&Request {
+        files: Files::All,
+        goal: Goal::Check,
+        options: BuildOptions {
+            debug: true,
+            ownership: args.ownership,
+            facts: args.facts,
+            probe: false,
+        },
+    });
+    if has_errors(&built.diagnostics) {
+        report.diagnostics = built.diagnostics;
+        report.snapshot = Some(whole);
+    }
 }
 
 /// The shared build path for one-shot builds and each incremental watch snapshot.

@@ -371,6 +371,7 @@ impl State {
         if report.failures.is_empty() {
             let failure = build_snapshot(args, &self.root, cwd, &snapshot, &mut report).err();
             report.failures.extend(failure);
+            crate::at_source(args, &mut self.workspace, &mut report);
         }
         self.retry = report.failures.iter().any(|failure| failure.kind == "host");
         let out = render_report(args, "watch", report);

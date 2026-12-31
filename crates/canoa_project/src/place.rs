@@ -8,6 +8,8 @@
 use canoa_base::Span;
 use canoa_syntax::{FnDecl, NodeId, Parse, SyntaxKind as K, SyntaxRef, Tokens, View, lex, parse};
 
+use crate::inline::Lifted;
+
 /// One backend of `canoa.json`.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Backend {
@@ -384,7 +386,7 @@ struct ServerFn {
 }
 
 pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
-    let mut errors = Vec::new();
+    let errors = Vec::new();
     if !concerns(text) && module.exposes.is_none() {
         return Placed {
             text: text.into(),
@@ -392,6 +394,26 @@ pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
             expose: None,
         };
     }
+    // Step 1 reads the text of the source too, and it reports an inline function with an error.
+    let (inline, wrong) = crate::inline::inlines(text, &parse(text));
+    if !wrong.is_empty() {
+        return Placed {
+            text: text.into(),
+            errors,
+            expose: None,
+        };
+    }
+    let lifted = crate::inline::lift(text, &inline);
+    let mut placed = rewrite_lifted(text, &lifted, placement, module);
+    for error in &mut placed.errors {
+        error.span = lifted.source(error.span);
+    }
+    placed
+}
+
+fn rewrite_lifted(source: &str, lifted: &Lifted, placement: &Placement, module: &Module) -> Placed {
+    let text = lifted.text.as_str();
+    let mut errors = Vec::new();
     let (tokens, _) = lex(text);
     let mut out: Vec<u8> = text.as_bytes().to_vec();
     conditions(text, &tokens, placement, &mut out, &mut errors);
@@ -405,7 +427,7 @@ pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
         // The compiler reports the syntax on the text of the source. A pass on a broken tree could
         // drop what stands after a body with no end.
         return Placed {
-            text: text.into(),
+            text: source.into(),
             errors,
             expose: None,
         };
@@ -419,7 +441,7 @@ pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
     if placement.unit == Unit::Local {
         // The compiler reads the word itself: every body stays and every call is direct.
         return Placed {
-            text: text.into(),
+            text: source.into(),
             errors,
             expose: None,
         };
@@ -433,7 +455,7 @@ pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
     for function in &functions {
         let Some(home) = function.home else { continue };
         let backend = &placement.backends[home];
-        let at = at_record(backend, module.name, &function.name);
+        let at = at_record(backend, module.name, lifted.address(&function.name));
         let record_type = record_type(&function.fields);
         let record = record_value(&function.fields);
         let call_args: Vec<String> = function
@@ -537,7 +559,12 @@ fn use_import(imports: &mut Vec<(usize, &'static str)>, backend: usize, function
     }
 }
 
-fn error(errors: &mut Vec<PlaceError>, name: &'static str, span: Span, message: impl Into<String>) {
+pub(crate) fn error(
+    errors: &mut Vec<PlaceError>,
+    name: &'static str,
+    span: Span,
+    message: impl Into<String>,
+) {
     errors.push(PlaceError {
         name,
         span,
@@ -545,7 +572,7 @@ fn error(errors: &mut Vec<PlaceError>, name: &'static str, span: Span, message: 
     });
 }
 
-fn blank(out: &mut [u8], span: Span) {
+pub(crate) fn blank(out: &mut [u8], span: Span) {
     for byte in &mut out[span.start as usize..span.end as usize] {
         if *byte != b'\n' && *byte != b'\r' {
             *byte = b' ';
@@ -553,7 +580,7 @@ fn blank(out: &mut [u8], span: Span) {
     }
 }
 
-fn is_trivia(kind: K) -> bool {
+pub(crate) fn is_trivia(kind: K) -> bool {
     matches!(
         kind,
         K::Whitespace | K::Newline | K::LineComment | K::BlockComment | K::DocComment
@@ -566,7 +593,7 @@ fn significant(tokens: &Tokens) -> Vec<u32> {
         .collect()
 }
 
-fn token_text<'a>(text: &'a str, tokens: &Tokens, token: u32) -> &'a str {
+pub(crate) fn token_text<'a>(text: &'a str, tokens: &Tokens, token: u32) -> &'a str {
     let span = tokens.span(token);
     &text[span.start as usize..span.end as usize]
 }
@@ -744,7 +771,7 @@ fn closing(tokens: &Tokens, words: &[u32], open: usize) -> Option<usize> {
     None
 }
 
-fn node_span(parse: &Parse, id: NodeId) -> Span {
+pub(crate) fn node_span(parse: &Parse, id: NodeId) -> Span {
     let node = parse.tree.node(id);
     let end = if node.token_end < parse.tokens.len() {
         parse.tokens.starts[node.token_end as usize]
@@ -772,7 +799,7 @@ fn node_at(parse: &Parse, kind: K, token: u32) -> Option<(NodeId, NodeId)> {
     found
 }
 
-fn children(parse: &Parse, id: NodeId) -> Vec<NodeId> {
+pub(crate) fn children(parse: &Parse, id: NodeId) -> Vec<NodeId> {
     let mut list: Vec<NodeId> = parse.tree.children_rev(id).collect();
     list.reverse();
     list
@@ -1433,6 +1460,45 @@ mod tests {
         assert!(caller.contains("gateway = 2") && !caller.contains("pool"));
         assert_eq!(caller.len(), text.len());
         assert!(!parse(&caller).has_errors(), "{caller}");
+    }
+
+    #[test]
+    fn an_inline_function_moves_to_its_backend() {
+        let text = "import { db } from \"./db\"\nexport fn form(user: string) {\n  const save = server(billing) async (title: string): Result<int, E> => {\n    return db.add(title)\n  }\n  send(() => save(user))\n}\n";
+        let caller = placed(text, Unit::Caller, "src/a.cn");
+        assert!(caller.errors.is_empty(), "{:?}", caller.errors);
+        assert!(!caller.text.contains("db"), "{}", caller.text);
+        assert!(caller.text.contains("  const save = canoaFn0 "));
+        assert!(
+            caller
+                .text
+                .contains("name: \"form.save\", options: Map() }, { title: title })")
+        );
+        // No line of the source moves.
+        assert_eq!(
+            caller.text.lines().position(|l| l.contains("send(")),
+            Some(5)
+        );
+        assert!(!parse(&caller.text).has_errors(), "{}", caller.text);
+        let home = placed(text, Unit::Backend("billing"), "src/a.cn");
+        assert!(
+            home.text.contains(
+                "async fn canoaFn0(title: string): Result<int, E> {\n    return db.add(title)\n  }"
+            ),
+            "{}",
+            home.text
+        );
+        assert!(
+            home.text
+                .contains("async (input: { title: string }) => await canoaFn0(input.title))")
+        );
+        assert!(!parse(&home.text).has_errors(), "{}", home.text);
+        // The span of an error is one of the source, and the text stays.
+        let text = text.replace("billing", "queue");
+        let wrong = placed(&text, Unit::Caller, "src/a.cn");
+        let at = wrong.errors[0].span;
+        assert_eq!(&text[at.start as usize..at.end as usize], "queue");
+        assert_eq!(placed(&text, Unit::Local, "src/a.cn").text, text);
     }
 
     #[test]

@@ -212,7 +212,7 @@ These rules hold for every module of `transport`, because they follow from the t
 | Rule | Why | Diagnostic (name only) |
 | --- | --- | --- |
 | A `server fn` is `async`. | A caller in another build waits for it. | `server function must be async` |
-| It stands at the top of a module: not in a function, an `impl` or a `test`. | A nested function could capture a local, and the compiler moves the body alone. | `server function not at the top of a module` |
+| It stands at the top of a module: not in a function, an `impl` or a `test`. In a function it has the form of [section 4.1](#41-a-server-function-in-a-function). | A nested function could capture a local, and the compiler moves the body alone. | `server function not at the top of a module` |
 | It is not generic. | `expose` gets one function with one type. | `generic server function` |
 | It has no `&` parameter. | The input is a record, and a record holds values. | `server function with a reference parameter` |
 | `server` and `extern` do not combine. | An `extern fn` has no body to move. | `server extern function` |
@@ -241,6 +241,35 @@ In a test program both conditions are true for every backend of its target, so t
 **Visibility.** A `server fn` can be private, `export` or `public` (MOD2). Visibility says who may call it in the source. What it means for a caller outside of the source is a rule of the module of `transport`.
 
 **The word.** `server` stands after the visibility and before `async`. The order of the grammar today is: attributes and marks, the visibility, `extern`, `async`. It is a word only in this place and in a condition of `#if`: a module, a folder or a variable can keep the name `server`.
+
+### 4.1 A server function in a function
+
+A function that one screen uses can stand where the screen uses it. The owner chose this form, and that it captures nothing, on 2026-12-31.
+
+<!-- sample: proposed -->
+```canoa-proposed
+export fn todoForm(user: string): Html {
+  const save = server(billing) async (title: string, user: string): Result<int, ServerError> => {
+    store.push(`${title} by ${user}`)
+    return .Ok(store.length)
+  }
+  return button(text("Save"), on("click", (_) => start(async () => { await save("Buy milk", user) })))
+}
+```
+
+It is the value of a `const`, a lambda with the word `server` before its `async`. It is the same as a `server fn` at the top of the module, and the rules of this section and of section 2.3 hold for it. These are its own:
+
+| Rule | Why | Diagnostic (name only) |
+| --- | --- | --- |
+| The body uses no local name of the function around it: no parameter, no `const` or `let`, no `self` and no type parameter. | The body runs in another program. What crosses the network is what the parameters say. | `server function captures a local` |
+| It gives its result type. | The other program needs the type, and nothing around the lambda gives it. | `server function without a result` |
+| A `const` in a function gives it its name. The address is the names around it: `todoForm.save`, or `Box.todoForm.save` in an `impl`. | A route needs a name that a person can read in a log. | `server function without a name` |
+| Two of one module do not have the same address. | The transport could not tell them apart. | `server functions with one address` |
+| It stands in no other server function, no `test` and no `#if`. | The body around it moves to another program. | `server function not at the top of a module` |
+
+The body can use every declaration and every import of the module, as a body at the top does. The address holds the name of the function around it: when that function gets another name, the route gets another name, as with the name of a `server fn`.
+
+### 4.2 The rest
 
 Everything else is a rule of the module of `transport`, and the type check of section 3.2 enforces it: which types can cross, what a failure is, what a caller must send.
 
@@ -449,9 +478,9 @@ canoa build                  # the programs of `targets`: no body of a server fu
 canoa build --backend api    # the backend `api`: its target, its `main`, its `out`
 ```
 
-`check`, `run` and `watch` take `--backend` too. A watch of a backend whose name leaves `canoa.json` reports an error and writes nothing. For a unit, a pass reads the text of each module before the compiler does (`crates/canoa_project/src/place.rs`). It keeps or drops the body of each `server fn`, drops the imports and the private declarations that only dropped bodies use, and writes the calls of `expose`, `invoke` and `local` after the last line of the module. No line of the source moves, so a diagnostic names the line of the source. A module with an error of syntax is not changed: the compiler reports the error first. The parser reads `server` and `server(name)` before a function and in a condition, so the formatter keeps them. The editor, `canoa fmt`, `canoa fix` and `canoa test` choose no unit: there every body stays and every call is direct.
+`check`, `run` and `watch` take `--backend` too. A watch of a backend whose name leaves `canoa.json` reports an error and writes nothing. For a unit, a pass reads the text of each module before the compiler does (`crates/canoa_project/src/place.rs`). It keeps or drops the body of each `server fn`, drops the imports and the private declarations that only dropped bodies use, and writes the calls of `expose`, `invoke` and `local` after the last line of the module. No line of the source moves, so a diagnostic names the line of the source. A module with an error of syntax is not changed: the compiler reports the error first. A server function in a function (section 4.1) first moves to the end of the module, with a name that the pass gives it (`crates/canoa_project/src/inline.rs`), and then the pass goes on as for any other. The parser reads `server` and `server(name)` before a function, before a lambda and in a condition, so the formatter keeps them. The editor, `canoa fmt`, `canoa fix` and `canoa test` choose no unit: there every body stays and every call is direct.
 
-**What is there.** The modifier, with and without a name. `backends` and `defaultBackend` in the root `canoa.json`, with `target`, `transport`, `main`, `out`, `include`, `options` and the keys of the target. The choice of the backend by name, by `include` and by `defaultBackend`. The three functions of the transport, with `local` optional. `#if (server)` and `#if (server(name))`, with `#else`. The value `at`, whose `module` is the name of the package, `/`, and the path of the module.
+**What is there.** The modifier, with and without a name, before a `fn` and before a lambda in a `const` of a function. `backends` and `defaultBackend` in the root `canoa.json`, with `target`, `transport`, `main`, `out`, `include`, `options` and the keys of the target. The choice of the backend by name, by `include` and by `defaultBackend`. The three functions of the transport, with `local` optional. `#if (server)` and `#if (server(name))`, with `#else`. The value `at`, whose `module` is the name of the package, `/`, and the path of the module.
 
 **Examples that run.**
 
@@ -469,13 +498,13 @@ canoa build --backend api    # the backend `api`: its target, its `main`, its `o
 | `server` in a larger condition, as in `#if (server && debug)` | An error in a build. Put one `#if` inside the other. |
 | A library declares its backends (section 2.3) | A `server(name) fn` of a library works when the root has the backend `name`. The key `backends` of a dependency is read and not compared with the root. |
 | One command builds every unit | Each unit is one command. |
-| The names that the pass writes | They start with `canoa`, as in `canoaInvoke0` and `canoaBody_buy`. A module with a server function cannot declare such a name. |
+| The names that the pass writes | They start with `canoa`, as in `canoaInvoke0`, `canoaBody_buy` and `canoaFn0`. A module with a server function cannot declare such a name. |
 | A caller gets nothing that only bodies use (section 4) | The pass decides by name. A private declaration stays in the build of the callers when its name is also another name there, such as a local `const secret` or a field `secret`. The build then warns that the declaration is never used. TypeScript drops it; Rust and Kotlin keep it in the output. |
 | A parameter of a server function | A name with a type, with or without a default value. A pattern and a rest parameter are errors. |
 | The result of a server function | A value. A function with no result is an error. |
 | A `server fn` inside `#if (rust) { }` | An error. The function stands at the top of the module. |
 | `#if (server)` in an `#else #if` chain, and `#if (!server)` | Errors in a build. Put one `#if` inside the other, and use `#else`. |
-| A diagnostic shows the line of the source | The line number is right. The text of the line is the one after the pass: a dropped import shows as spaces, and a body in its backend shows the name `canoaBody_…`. An error in the signature of a server function is reported a second time, at a line after the end of the module. |
+| A diagnostic shows the line of the source | The line number is right. The text of the line is the one after the pass: a dropped import shows as spaces, and a body in its backend shows the name `canoaBody_…`. An error in the signature of a server function is reported a second time, at a line after the end of the module. When a file with a server function in a function has an error, `check`, `build`, `run` and `watch` report the errors of the sources, so the lines are right; a warning in such a body still names a line after the end of the module. |
 | `#if (server)` in a project with no `backends` | Accepted. A build drops the branch. |
 | The callers have a Swift target | The entry module of a backend is a module of every unit, so its `main` and the `main` of the app share one Swift name, which is an error. Put the `main` of the backend inside `#if (rust)` or the condition of its target. |
 | A type error in a body | `canoa check` reads the callers, where the bodies are not. `canoa check --backend <name>` reads them. |
