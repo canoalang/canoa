@@ -324,6 +324,8 @@ pub struct FileIr {
     /// The own types of which `legalize` proved, for TypeScript and Kotlin, that no code changes a part of a value (section 11.3,
     /// step 18). Their class is shared heap.
     pub unchanged: FxHashSet<DeclId>,
+    /// The functions that give their list in an `Rc` on Rust (section 11.3, step 20). Only `legalize` for Rust writes it.
+    pub counted_results: FxHashSet<ItemId>,
     /// W1 and W2 of VAL13 and the lints and hints of VAL9 (TOOL2). Never an error.
     pub warnings: Vec<Diagnostic>,
     /// The target that `legalize` prepared this IR for; `None` after step 5.
@@ -632,6 +634,8 @@ pub struct NativeDerives {
     pub rust_shared: bool,
     /// Each list field of the record is an `Rc` of the list (section 11.3, step 20).
     pub rust_lists: bool,
+    /// The `string` fields that are an `Rc` of the text: bit `i` is for the field `i` (section 11.3, step 20).
+    pub rust_texts: u64,
     pub swift_equatable: bool,
     pub swift_hashable: bool,
 }
@@ -1901,7 +1905,7 @@ On the path `Stringify` the printed text names no writer. So on TypeScript `lega
 | Row | `TypeDecl::native` | Items with `native` on this target |
 | --- | --- | --- |
 | TypeScript | none | none |
-| Rust | `rust_clone` on every declaration; `rust_copy` on a plain enum, and on a generic enum that is plain with `int` put for each type parameter (TGT3); `rust_partial_eq` on every `Equatable` type; `rust_eq_hash` on an enum without payload; `rust_shared` and `rust_lists` by step 20 of section 11.3 | every `Copy` item (`.clone()`) and every `Eq` item (`==` of `PartialEq`); every JSON item of a structural type or of a named type of another module, except the items of rule 5 (section 8.1, rule 3) |
+| Rust | `rust_clone` on every declaration; `rust_copy` on a plain enum, and on a generic enum that is plain with `int` put for each type parameter (TGT3); `rust_partial_eq` on every `Equatable` type; `rust_eq_hash` on an enum without payload; `rust_shared`, `rust_lists` and `rust_texts` by step 20 of section 11.3 | every `Copy` item (`.clone()`) and every `Eq` item (`==` of `PartialEq`); every JSON item of a structural type or of a named type of another module, except the items of rule 5 (section 8.1, rule 3) |
 | Swift | `swift_equatable` on an `Equatable` type with no `string` and no `float` or `f32` inside, at any depth; `swift_hashable` on an enum without payload | every `Copy` item (Swift copies a value); every `Eq` item of a type with `swift_equatable`, and of a structural type with no `string` and no float inside; every JSON item of a structural type or of a named type of another module, except the items of rule 5 (section 8.1, rule 3) |
 | Kotlin | none | none |
 
@@ -2903,7 +2907,11 @@ A unit test asserts that `caps(t).target == t` for each target, and that each fi
     - No `Assign`, `&` argument or `&` loop goes through a field of the type, no item that is not `Private` reaches the type, the file has no native code, and no constant of the module makes a value of it.
     - A copy reaches the type: a `copy` mark or a spread of a list, a map or a set with the type inside, or a `copy` of one value of the type or around it when the class is owned. A part that moves out of a record with `rust_shared` counts as such a copy.
     - That copy can run many times. It stands in a loop, or in a function that a loop, a function value or another module calls, directly or through other functions. A body that ends with a `return` leaves its loop, so it runs one time for each call. A count costs one allocation for each new value, and a program that makes many values and copies one of them would lose.
-    A record gets `rust_lists` when a list field of it goes by a `copy` into a list field of another such record, or comes from one. The temporary between the two fields goes away.
+    A record gets `rust_lists` when a list field of it goes by a `copy` into a list field of another such record, or comes from one. The temporary between the two fields goes away. By the same rule one `string` field gets its bit in `rust_texts`, and the other `string` fields of the record stay as they are, because each count is one more allocation.
+
+    A text or the result of a function gets its count only when no value of the records is made with more loops around it than the copy, those around the calls of the function too. A loop that makes many records for each copy would lose.
+
+    A `Private` function that is not `async`, has no type parameters and gives a `T[]` or a `T[]?` is in `counted_results` (CD-ir-62) when a `return` of it is the `copy` of a list field of such a record, reached from a local, and repeated code has a call of it whose list the caller only reads. That is a `Let` of the call where no use of the local changes, moves or captures the list, matches on it, or gives it to a generic function. The records that the lists come from get `rust_lists`. A function that the file uses as a value is not in the set. A temporary between the call and the name goes away.
 21. **The index work of a loop**, on TypeScript and Kotlin, after step 17, with ownership on (CD-ir-61). LLVM does the same by itself for Rust and Swift.
     - **One check for `c[i] += v`.** An `Assign` stores to `c[i]`, where `c` is a whole local and `i` is a local or a literal. The same place is the first thing that the value reads, or the first thing that a `Let` before the `Assign` reads. Between that read and the store stand only `Let` statements, and nothing there calls a function, changes a value or has an effect; it may trap. So `c` has the same length at the store, and the store does not check `i` again (`IndexCheck::passed`). TypeScript checks in the read. Kotlin checks before it, in the `Let` of a new local with `LocalRepr::Position(c)`, which the read and the store use.
     - **A product that a loop does not change.** A `*` on `int` with a mark other than `Checked`, whose operands are literals or whole locals that never change and that stand before the loop, goes into a temporary before the loop. It never traps, so a loop with no round only computes it for nothing. Equal products of one loop share the temporary. The inner loop comes first, so a product goes out of each loop that does not change it.
@@ -3830,6 +3838,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-59 | The arms of a labeled `match` return the result where the function returns it, and a subject that is a variable that never changes has no second name | 11.3 |
 | CD-ir-60 | A private record that repeated code copies and that no code changes is an `Rc` of its fields on Rust, and its list fields can be an `Rc` too. A copy was a deep clone: `reducer-history` took 28.8 ms and 80 MB, and takes 0.9 ms and 6 MB. A count for each copied record made a program that builds a million records and copies one of them 37% slower, so only a copy in repeated code counts | 11.3 |
 | CD-ir-61 | On TypeScript and Kotlin, `c[i] += v` checks its index one time, and a product that a loop does not change stands before the loop. No JIT did either: `matmul` takes 0.6 of the time on Node, 0.8 on Bun and, with the index functions of Kotlin (CD-numtext-12 stays), 0.46 on the JVM. Two forms of each loop, one with no check, gave nothing more on Node and little on the JVM, for twice the code | 11.3 |
+| CD-ir-62 | A text field that repeated code puts from one record into another, and a list that a function copies out of a record for a caller that only reads it, have a count on Rust. The copies were most of the time: `cache-hit-part` took 252 ms and takes 25 ms, `view-model` took 42 ms and takes 12 ms. A result that is a reference would need no count, but it would hold the `&` parameter of `lookup` while the caller has the list. A program that makes 100 records for each call of such a function was 46% slower, so the loops around the two are compared. A text that a function gives stays a `String`: its copy is short | 11.3 |
 
 ### 15.2 Problems in the decisions
 

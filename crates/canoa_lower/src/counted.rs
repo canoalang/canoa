@@ -6,7 +6,9 @@
 //! - its values stand in a list, a map or a set that a statement copies, or one value is copied and holds such a part;
 //! - the copy can run many times: it is in a loop, or in a function that a loop calls ([`repeated`]).
 //!
-//! A list that goes from one such record to another gets its own count in both (`rust_lists`).
+//! A list that goes from one such record to another gets its own count in both (`rust_lists`), and so does a text
+//! (`rust_texts`). A function that gives such a list to a caller that only reads it gives the count too
+//! (`counted_results`).
 use canoa_base::{FxHashMap, FxHashSet, Idx as _};
 use canoa_ir::walk::{child_blocks, children_mut, statement_values, statement_values_mut};
 use canoa_ir::*;
@@ -30,9 +32,24 @@ pub(crate) fn run(ir: &mut FileIr) {
     }
     let repeated = repeated(ir);
     let shared = copied(ir, &records, &repeated);
-    let lists = listed(ir, &records, &shared, &repeated);
-    if !lists.is_empty() {
-        each_body(ir, |ir, body| sink(ir, body, &lists));
+    let Counted {
+        lists,
+        texts,
+        results,
+    } = listed(ir, &records, &shared, &repeated);
+    if !lists.is_empty() || !texts.is_empty() {
+        let holders = (lists.iter().copied())
+            .chain(texts.iter().map(|(decl, _)| *decl))
+            .collect();
+        each_body(ir, |ir, body| {
+            sink(ir, body, &holders, &|list| match list.text {
+                Some((from, _)) => texts.contains(&(list.from, from)),
+                None => lists.contains(&list.from),
+            });
+        });
+    }
+    if !results.is_empty() {
+        each_body(ir, |_, body| name_results(body, &results));
     }
     for decl in &shared {
         ir.decls[*decl].native.rust_shared = true;
@@ -40,6 +57,10 @@ pub(crate) fn run(ir: &mut FileIr) {
     for decl in lists {
         ir.decls[decl].native.rust_lists = true;
     }
+    for (decl, field) in texts {
+        ir.decls[decl].native.rust_texts |= 1 << field;
+    }
+    ir.counted_results = results;
 }
 
 /// The locals and the body of an item.
@@ -209,20 +230,20 @@ fn loops(stmt: &Stmt) -> bool {
     )
 }
 
-/// Whether the body runs many times when the statements around it do. A body that ends with a `return` leaves each
+/// The loops around the body when the statements around it have `around`. A body that ends with a `return` leaves each
 /// loop, so it runs one time for each call of the function.
-fn often(body: &Block, around: bool, function: bool) -> bool {
+fn often(body: &Block, around: usize, function: usize) -> usize {
     match body.stmts.last().map(|stmt| &stmt.kind) {
         Some(StmtKind::Return(_)) => function,
         _ => around,
     }
 }
 
-/// The functions that can run many times: a loop or a function value calls them, another module can, or one of them
-/// does. A function that only straight code from `main` calls is not here, because its copies cost less than a count
-/// for each value.
-fn repeated(ir: &FileIr) -> FxHashSet<ItemId> {
-    fn calls(body: &Block, looped: bool, visit: &mut dyn FnMut(ItemId, bool)) {
+/// The most loops that stand around a call of each function, those around the calls of its callers too, up to 8. A
+/// function value, and a function that another module can call, count as one loop. A function that only straight code
+/// from `main` calls has none, because its copies cost less than a count for each value.
+fn repeated(ir: &FileIr) -> FxHashMap<ItemId, usize> {
+    fn calls(body: &Block, looped: usize, visit: &mut dyn FnMut(ItemId, usize)) {
         for stmt in &body.stmts {
             each_value(stmt, &mut |value| match &value.kind {
                 ExprKind::Call(call) => {
@@ -230,42 +251,41 @@ fn repeated(ir: &FileIr) -> FxHashSet<ItemId> {
                         visit(id, looped);
                     }
                 }
-                ExprKind::FnRef(ItemRef::Own(id), _) => visit(*id, true),
+                ExprKind::FnRef(ItemRef::Own(id), _) => visit(*id, looped.max(1)),
                 _ => {}
             });
-            let looped = looped || loops(stmt);
-            inner_blocks(stmt, &mut |body| {
-                calls(body, often(body, looped, false), visit)
-            });
+            let looped = looped + usize::from(loops(stmt));
+            inner_blocks(stmt, &mut |body| calls(body, often(body, looped, 0), visit));
         }
     }
     let main = ir.items.iter().find_map(|item| match &item.kind {
         ItemKind::Main(main) => Some(main.main),
         _ => None,
     });
-    let mut found = FxHashSet::default();
-    let mut callees: FxHashMap<ItemId, Vec<ItemId>> = FxHashMap::default();
+    let mut found = FxHashMap::default();
+    let mut callees: FxHashMap<ItemId, Vec<(ItemId, usize)>> = FxHashMap::default();
+    let mut open = Vec::new();
     for (index, item) in ir.items.iter().enumerate() {
         let id = ItemId::new(index);
         if let ItemKind::Fn(func) = &item.kind
             && func.vis != Vis::Private
             && main != Some(id)
         {
-            found.insert(id);
+            found.insert(id, 1);
         }
         if let Some((_, body)) = body_of(item) {
-            calls(body, false, &mut |callee, looped| {
-                callees.entry(id).or_default().push(callee);
-                if looped {
-                    found.insert(callee);
-                }
+            open.push(id);
+            calls(body, 0, &mut |callee, looped| {
+                callees.entry(id).or_default().push((callee, looped));
             });
         }
     }
-    let mut open: Vec<_> = found.iter().copied().collect();
     while let Some(id) = open.pop() {
-        for callee in callees.get(&id).into_iter().flatten() {
-            if found.insert(*callee) {
+        let around = found.get(&id).copied().unwrap_or(0);
+        for (callee, looped) in callees.get(&id).into_iter().flatten() {
+            let depth = (around + looped).min(8);
+            if depth > found.get(callee).copied().unwrap_or(0) {
+                found.insert(*callee, depth);
                 open.push(*callee);
             }
         }
@@ -273,22 +293,22 @@ fn repeated(ir: &FileIr) -> FxHashSet<ItemId> {
     found
 }
 
-/// The bodies that a person wrote, with whether each statement can run many times.
+/// The bodies that a person wrote, with the loops around each statement.
 fn each_hot<'b>(
     ir: &'b FileIr,
-    repeated: &FxHashSet<ItemId>,
-    visit: &mut dyn FnMut(&Typed<'b>, &'b Block, usize, bool),
+    repeated: &FxHashMap<ItemId, usize>,
+    visit: &mut dyn FnMut(&Typed<'b>, &'b Block, usize, usize),
 ) {
     fn block<'b>(
         typed: &Typed<'b>,
         body: &'b Block,
-        function: bool,
-        hot: bool,
-        visit: &mut dyn FnMut(&Typed<'b>, &'b Block, usize, bool),
+        function: usize,
+        hot: usize,
+        visit: &mut dyn FnMut(&Typed<'b>, &'b Block, usize, usize),
     ) {
         for (at, stmt) in body.stmts.iter().enumerate() {
             visit(typed, body, at, hot);
-            let hot = hot || loops(stmt);
+            let hot = hot + usize::from(loops(stmt));
             inner_blocks(stmt, &mut |body| {
                 block(typed, body, function, often(body, hot, function), visit);
             });
@@ -298,21 +318,37 @@ fn each_hot<'b>(
         if let ItemKind::Fn(_) | ItemKind::State(_) = item.kind
             && let Some((locals, body)) = body_of(item)
         {
-            let hot = repeated.contains(&ItemId::new(index));
+            let hot = repeated.get(&ItemId::new(index)).copied().unwrap_or(0);
             let uses = uses(body);
             block(&Typed { ir, locals, uses }, body, hot, hot, visit);
         }
     }
 }
 
+/// The most loops around an expression that makes a value of each record.
+fn made(ir: &FileIr, repeated: &FxHashMap<ItemId, usize>) -> FxHashMap<DeclId, usize> {
+    let mut found = FxHashMap::default();
+    each_hot(ir, repeated, &mut |typed, body, at, hot| {
+        each_value(&body.stmts[at], &mut |value| {
+            if let ExprKind::Record { ty, .. } = value.kind
+                && let Type::Named { decl, .. } = typed.ir.types[ty]
+            {
+                let most = found.entry(decl).or_insert(hot);
+                *most = hot.max(*most);
+            }
+        });
+    });
+    found
+}
+
 /// The records that a copy of the program clones.
-fn copied(ir: &FileIr, records: &Decls, repeated: &FxHashSet<ItemId>) -> Decls {
+fn copied(ir: &FileIr, records: &Decls, repeated: &FxHashMap<ItemId, usize>) -> Decls {
     let mut shared = Decls::default();
     loop {
         let before = shared.len();
         let mut found = Decls::default();
         each_hot(ir, repeated, &mut |typed, body, at, hot| {
-            if !hot {
+            if hot == 0 {
                 return;
             }
             each_value(&body.stmts[at], &mut |value| match &value.kind {
@@ -380,20 +416,24 @@ fn reach(ir: &FileIr, records: &Decls, ty: TypeId, many: bool, found: &mut Decls
     walk(ir, records, ty, many, found, &mut FxHashSet::default());
 }
 
-/// A list field of a record that a new record takes.
+/// The positions of the two fields of a text that goes from one record to another; `None` for a list.
+type Texts = Option<(u32, u32)>;
+
+/// A list or a `string` field of a record that a new record takes.
 struct Taken {
     from: DeclId,
     to: DeclId,
     copy: bool,
+    text: Texts,
     /// The statement of the temporary that names the list, when it has one.
     named: Option<usize>,
     local: Option<LocalId>,
 }
 
-/// The lists that one statement of the block puts from one record into another.
+/// The lists and texts that one statement of the block puts from one record into another.
 fn taken(typed: &Typed, block: &Block, at: usize, records: &Decls) -> Vec<Taken> {
     let uses = &typed.uses;
-    let list = |value: &Expr| -> Option<(DeclId, Place, bool)> {
+    let list = |value: &Expr, to: u32| -> Option<(DeclId, Place, bool, Texts)> {
         let ExprKind::Use {
             place,
             how: Use::Store(mark),
@@ -408,10 +448,12 @@ fn taken(typed: &Typed, block: &Block, at: usize, records: &Decls) -> Vec<Taken>
         };
         let whole = (place.steps.iter()).all(|step| matches!(step, Step::Field(_)));
         let (last, from) = *typed.fields(place, records).last()?;
-        (whole
-            && last + 1 == place.steps.len()
-            && matches!(typed.ir.types[value.ty], Type::Array(_)))
-        .then(|| (from, place.clone(), copy))
+        let text = match (&typed.ir.types[value.ty], place.steps.last()?) {
+            (Type::Array(_), _) => None,
+            (Type::String, Step::Field(field)) if *field < 64 && to < 64 => Some((*field, to)),
+            _ => return None,
+        };
+        (whole && last + 1 == place.steps.len()).then(|| (from, place.clone(), copy, text))
     };
     let mut found = Vec::new();
     each_value(&block.stmts[at], &mut |value| {
@@ -425,11 +467,12 @@ fn taken(typed: &Typed, block: &Block, at: usize, records: &Decls) -> Vec<Taken>
             return;
         }
         for field in fields {
-            if let Some((from, _, copy)) = list(&field.value) {
+            if let Some((from, _, copy, text)) = list(&field.value, field.field) {
                 found.push(Taken {
                     from,
                     to,
                     copy,
+                    text,
                     named: None,
                     local: None,
                 });
@@ -451,7 +494,7 @@ fn taken(typed: &Typed, block: &Block, at: usize, records: &Decls) -> Vec<Taken>
                     _ => None,
                 });
             if let Some((index, init)) = named
-                && let Some((from, place, copy)) = list(init)
+                && let Some((from, place, copy, text)) = list(init, field.field)
                 && let Root::Local(root) = place.root
                 && !uses.changed.contains(&root)
                 && !(block.stmts[index + 1..=at].iter()).any(|stmt| leaves(stmt, &place))
@@ -460,6 +503,7 @@ fn taken(typed: &Typed, block: &Block, at: usize, records: &Decls) -> Vec<Taken>
                     from,
                     to,
                     copy,
+                    text,
                     named: Some(index),
                     local: Some(local),
                 });
@@ -485,6 +529,8 @@ fn leaves(stmt: &Stmt, place: &Place) -> bool {
 struct Uses {
     count: FxHashMap<LocalId, usize>,
     changed: FxHashSet<LocalId>,
+    /// [`taken_locals`].
+    taken: FxHashSet<LocalId>,
 }
 
 fn uses(body: &Block) -> Uses {
@@ -508,46 +554,222 @@ fn uses(body: &Block) -> Uses {
         }
         _ => {}
     });
-    Uses { count, changed }
+    Uses {
+        count,
+        changed,
+        taken: taken_locals(body),
+    }
 }
 
-/// The records whose lists get a count: a list of one goes into a new one by a copy, or out of a shared record.
-fn listed(ir: &FileIr, records: &Decls, shared: &Decls, repeated: &FxHashSet<ItemId>) -> Decls {
-    let mut lists = Decls::default();
+/// What gets a count besides the records.
+#[derive(Default)]
+struct Counted {
+    lists: Decls,
+    texts: FxHashSet<(DeclId, u32)>,
+    results: FxHashSet<ItemId>,
+}
+
+/// The records whose lists or texts get a count: a list of one goes into a new one by a copy, or out of a shared
+/// record, or out of a function to a caller that only reads it.
+fn listed(
+    ir: &FileIr,
+    records: &Decls,
+    shared: &Decls,
+    repeated: &FxHashMap<ItemId, usize>,
+) -> Counted {
+    let mut found = Counted::default();
     let mut links = Vec::new();
+    let mut text_links = Vec::new();
+    // A count is one more allocation for each new value, so a loop that makes more values than copies would lose.
+    let made = made(ir, repeated);
+    let fits = |decl: &DeclId, copies: usize| made.get(decl).is_none_or(|made| *made <= copies);
     each_hot(ir, repeated, &mut |typed, body, at, hot| {
-        if !hot {
+        if hot == 0 {
             return;
         }
         for list in taken(typed, body, at, records) {
-            if list.copy || shared.contains(&list.from) {
-                lists.extend([list.from, list.to]);
+            let counted = list.copy || shared.contains(&list.from);
+            if let Some((from, to)) = list.text {
+                let ends = [(list.from, from), (list.to, to)];
+                if counted && ends.iter().all(|(decl, _)| fits(decl, hot)) {
+                    found.texts.extend(ends);
+                }
+                text_links.push(ends);
+                continue;
+            }
+            if counted {
+                found.lists.extend([list.from, list.to]);
             }
             links.push((list.from, list.to));
         }
     });
+    for (id, from) in results(ir, records, repeated, &fits) {
+        found.results.insert(id);
+        found.lists.extend(from);
+    }
     // A list that moves on from such a record keeps its count.
     loop {
-        let before = lists.len();
+        let before = found.lists.len() + found.texts.len();
         for (from, to) in &links {
-            if lists.contains(from) {
-                lists.insert(*to);
+            if found.lists.contains(from) {
+                found.lists.insert(*to);
             }
         }
-        if lists.len() == before {
-            return lists;
+        for [from, to] in &text_links {
+            if found.texts.contains(from) {
+                found.texts.insert(*to);
+            }
+        }
+        if found.lists.len() + found.texts.len() == before {
+            return found;
         }
     }
 }
 
-/// Puts the read of a list field into the new record that takes it, so that the list keeps its count.
-fn sink(typed: &Typed, body: &mut Block, lists: &Decls) {
-    fn block(typed: &Typed, body: &mut Block, lists: &Decls) {
+/// The functions that copy a list out of a record for their caller, with the records, when a loop has a call whose
+/// list the caller only reads.
+fn results(
+    ir: &FileIr,
+    records: &Decls,
+    repeated: &FxHashMap<ItemId, usize>,
+    fits: &dyn Fn(&DeclId, usize) -> bool,
+) -> Vec<(ItemId, Decls)> {
+    let mut found = FxHashMap::default();
+    for (index, item) in ir.items.iter().enumerate() {
+        let id = ItemId::new(index);
+        let ItemKind::Fn(func) = &item.kind else {
+            continue;
+        };
+        let list = match &ir.types[func.result] {
+            Type::Optional(inner) => &ir.types[*inner],
+            ty => ty,
+        };
+        if func.vis != Vis::Private
+            || func.is_async
+            || !func.type_params.is_empty()
+            || !matches!(list, Type::Array(_))
+            || !repeated.contains_key(&id)
+        {
+            continue;
+        }
+        let typed = Typed {
+            ir,
+            locals: &func.locals,
+            uses: uses(&func.body),
+        };
+        let mut from = Decls::default();
+        let mut returned = |value: &Expr| {
+            if let ExprKind::Use {
+                place,
+                how: Use::Store(StoreMark::Copy(_)),
+            } = &value.kind
+                && matches!(ir.types[value.ty], Type::Array(_))
+                && place.counted_holders()
+                && let Some((last, decl)) = typed.fields(place, records).last()
+                && last + 1 == place.steps.len()
+            {
+                from.insert(*decl);
+            }
+        };
+        each_statement(&func.body, &mut |stmt| {
+            if let StmtKind::Return(Some(value)) = &stmt.kind {
+                returned(value);
+            }
+        });
+        if !from.is_empty() {
+            found.insert(id, from);
+        }
+    }
+    if found.is_empty() {
+        return Vec::new();
+    }
+    // A function value has the plain type of the list.
+    for (_, body) in ir.items.iter().filter_map(body_of) {
+        walk::each_expr(body, &mut |value| {
+            if let ExprKind::FnRef(ItemRef::Own(id), _) = &value.kind {
+                found.remove(id);
+            }
+        });
+    }
+    let mut read = FxHashSet::default();
+    each_hot(ir, repeated, &mut |typed, block, at, hot| {
+        if hot > 0
+            && let StmtKind::Let {
+                local,
+                init: Some(init),
+            } = &block.stmts[at].kind
+            && let Some(id) = called_own(init)
+            && let Some(from) = found.get(&id)
+            && from.iter().all(|decl| fits(decl, hot))
+            && !(typed.uses.taken).contains(&next_name(block, at).unwrap_or(*local))
+        {
+            read.insert(id);
+        }
+    });
+    found.retain(|id, _| read.contains(id));
+    found.into_iter().collect()
+}
+
+/// The local that takes the whole value of the temporary which the statement `at` declares, in the next statement.
+fn next_name(block: &Block, at: usize) -> Option<LocalId> {
+    let (
+        StmtKind::Let { local: temp, .. },
+        StmtKind::Let {
+            local,
+            init: Some(init),
+        },
+    ) = (&block.stmts[at].kind, &block.stmts.get(at + 1)?.kind)
+    else {
+        return None;
+    };
+    (matches!(
+        init.kind,
+        ExprKind::Use {
+            how: Use::Store(StoreMark::Move),
+            ..
+        }
+    ) && init.whole_local() == Some(*temp))
+    .then_some(*local)
+}
+
+/// `const xs = f()` holds the result of the call with no temporary between them.
+fn name_results(body: &mut Block, results: &FxHashSet<ItemId>) {
+    let taken = taken_locals(body);
+    fn block(body: &mut Block, results: &FxHashSet<ItemId>, taken: &FxHashSet<LocalId>) {
+        for at in 0..body.stmts.len() {
+            if at < body.stmts.len()
+                && let StmtKind::Let {
+                    init: Some(init), ..
+                } = &body.stmts[at].kind
+                && called_own(init).is_some_and(|id| results.contains(&id))
+                && next_name(body, at).is_some_and(|name| !taken.contains(&name))
+            {
+                let StmtKind::Let { init: call, .. } = body.stmts.remove(at).kind else {
+                    unreachable!("the declaration of the temporary");
+                };
+                if let StmtKind::Let { init, .. } = &mut body.stmts[at].kind {
+                    *init = call;
+                }
+            }
+        }
+        for stmt in &mut body.stmts {
+            for inner in blocks_mut(stmt) {
+                block(inner, results, taken);
+            }
+        }
+    }
+    block(body, results, &taken);
+}
+
+/// Puts the read of a counted field into the new record that takes it, so that the list keeps its count.
+fn sink(typed: &Typed, body: &mut Block, lists: &Decls, counted: &dyn Fn(&Taken) -> bool) {
+    fn block(typed: &Typed, body: &mut Block, lists: &Decls, counted: &dyn Fn(&Taken) -> bool) {
         let mut at = 0;
         while at < body.stmts.len() {
             let mut gone = Vec::new();
             for list in taken(typed, body, at, lists) {
-                let (Some(index), Some(local)) = (list.named, list.local) else {
+                let (Some(index), Some(local), true) = (list.named, list.local, counted(&list))
+                else {
                     continue;
                 };
                 let StmtKind::Let { init, .. } = &mut body.stmts[index].kind else {
@@ -565,7 +787,7 @@ fn sink(typed: &Typed, body: &mut Block, lists: &Decls) {
             }
             at -= gone.len();
             for inner in blocks_mut(&mut body.stmts[at]) {
-                block(typed, inner, lists);
+                block(typed, inner, lists, counted);
             }
             at += 1;
         }
@@ -579,5 +801,5 @@ fn sink(typed: &Typed, body: &mut Block, lists: &Decls) {
         }
         (children_mut(value).into_iter()).for_each(|part| put(part, local, init));
     }
-    block(typed, body, lists);
+    block(typed, body, lists, counted);
 }

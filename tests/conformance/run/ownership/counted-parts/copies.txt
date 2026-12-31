@@ -1,0 +1,18 @@
+main.cn:25:10  copy  cannot-move  a list of string  found.lines
+main.cn:31:20  copy  param-stored  one string  e.key
+main.cn:36:10  copy  param-stored  a list of string  e.line.words
+main.cn:39:10  copy  param-stored  a list of int  cache.order[i].sizes
+main.cn:43:10  copy  param-stored  a list of string  cache.order[0].lines
+main.cn:50:10  copy  param-stored  a list of string  words
+main.cn:54:12  copy  param-stored  one string[]?  more
+main.cn:56:10  copy  param-stored  a list of string  e.lines
+main.cn:60:31  copy  param-stored  one string  e.key
+main.cn:60:45  copy  param-stored  a list of string  e.line.words
+main.cn:60:88  copy  param-stored  one string  e.line.note
+main.cn:63:37  copy  param-stored  one string  e.line.text
+main.cn:119:25  copy  cannot-move  one string  cache.title
+main.cn:120:27  copy  used-later  one View  view
+main.cn:121:17  copy  used-later  one string  next.title
+main.cn:123:14  copy  used-later  one string  view.key
+main.cn:124:16  copy  used-later  one string  next.key
+17 copies: used-later 4, cannot-move 2, param-stored 11

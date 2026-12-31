@@ -3,6 +3,7 @@
 
 mod classes;
 mod copies;
+mod counted;
 mod dump;
 mod float_text;
 mod intrinsic;
@@ -22,6 +23,7 @@ use canoa_base::ids;
 pub use dump::dump;
 pub use validate::{validate, validate_pattern};
 
+pub use counted::*;
 pub use float_text::{float_literal, float_text};
 pub use intrinsic::*;
 pub use literal::{fold_data, is_data};

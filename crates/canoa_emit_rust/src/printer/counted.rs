@@ -1,12 +1,12 @@
 //! The records and the lists that stand in an `Rc` (`targets/rust.md`, section 4.6; `toolchain/ir.md`, section 11.3,
 //! step 20).
-use canoa_base::FxHashMap;
+use canoa_base::{FxHashMap, Idx as _};
 use canoa_ir::{
-    Block, CodeWriter, DeclId, Expr, ExprKind, LocalId, LoopBinding, LoopKind, ParamMode, Place,
-    Root, Step, Stmt, StmtKind, StoreMark, Type, TypeId, Use, walk,
+    Block, CodeWriter, DeclId, Expr, ExprKind, ItemKind, LocalId, LoopBinding, LoopKind, ParamMode,
+    Place, Root, Step, Stmt, StmtKind, StoreMark, Type, TypeId, Use, walk,
 };
 
-use super::{Body, Module, spell, spell_local};
+use super::{At, Body, Module, Want, spell, spell_local};
 
 impl Module<'_> {
     /// The record type behind an `Rc`.
@@ -17,11 +17,34 @@ impl Module<'_> {
         }
     }
 
-    /// Whether the field `index` of the record is a list behind an `Rc`.
+    /// Whether the field `index` of the record is a list or a text behind an `Rc`.
     pub(super) fn shared_list(&self, ty: TypeId, index: u32) -> bool {
-        matches!(self.ir.types[ty], Type::Named { decl, .. } if self.ir.decls[decl].native.rust_lists)
-            && (self.ir.record_field(ty, index as usize))
-                .is_some_and(|field| matches!(self.ir.types[field.ty], Type::Array(_)))
+        let Type::Named { decl, .. } = self.ir.types[ty] else {
+            return false;
+        };
+        (self.ir.record_field(ty, index as usize))
+            .is_some_and(|field| self.counted_field(decl, index as usize, field.ty))
+    }
+
+    /// Whether the field `index`, of the type `ty`, of the declaration stands in an `Rc`.
+    pub(super) fn counted_field(&self, decl: DeclId, index: usize, ty: TypeId) -> bool {
+        let native = &self.ir.decls[decl].native;
+        match self.ir.types[ty] {
+            Type::Array(_) => native.rust_lists,
+            Type::String => index < 64 && native.rust_texts >> index & 1 == 1,
+            _ => false,
+        }
+    }
+
+    /// The type of the result of a function that gives its list in an `Rc`.
+    pub(super) fn counted_result(&self, ty: TypeId) -> String {
+        match self.ir.types[ty] {
+            Type::Optional(inner) => format!(
+                "::std::option::Option<::std::rc::Rc<{}>>",
+                self.type_text(inner, false)
+            ),
+            _ => format!("::std::rc::Rc<{}>", self.type_text(ty, false)),
+        }
     }
 
     /// The type that holds the fields of a shared record.
@@ -94,6 +117,97 @@ impl Body<'_> {
         })
     }
 
+    /// Whether the function printed now gives its list in an `Rc`.
+    pub(super) fn gives_count(&self) -> bool {
+        !self.m.ir.counted_results.is_empty()
+            && (self.m.ir.counted_results.iter()).any(|id| {
+                matches!(&self.m.ir.items[id.index()].kind, ItemKind::Fn(func) if std::ptr::eq(func, self.func))
+            })
+    }
+
+    pub(super) fn find_counted(&mut self) {
+        let mut blocks = vec![&self.func.body];
+        let mut calls = Vec::new();
+        while let Some(block) = blocks.pop() {
+            for stmt in &block.stmts {
+                if let StmtKind::Let {
+                    local,
+                    init: Some(init),
+                } = &stmt.kind
+                    && self.counted_call(init)
+                {
+                    calls.push(*local);
+                }
+                blocks.extend(walk::child_blocks(stmt));
+                for value in walk::statement_values(stmt) {
+                    blocks.extend(walk::expr_blocks(value));
+                }
+            }
+        }
+        if calls.is_empty() {
+            return;
+        }
+        let taken = canoa_ir::taken_locals(&self.func.body);
+        calls.retain(|local| !taken.contains(local));
+        self.aliases.extend(&calls);
+        self.counted_lists.extend(calls);
+    }
+
+    /// Whether the value calls a function that gives its list in an `Rc`.
+    fn counted_call(&self, value: &Expr) -> bool {
+        canoa_ir::called_own(value).is_some_and(|id| self.m.ir.counted_results.contains(&id))
+    }
+
+    /// The value of a `return`.
+    pub(super) fn returned(&self, w: &mut CodeWriter, value: &Expr) {
+        let result = self.func.result;
+        if matches!(value.kind, ExprKind::Lit(_))
+            || matches!(self.ty(value.ty), Type::Never)
+            || !self.gives_count()
+        {
+            return self.expected(w, value, At::Any, Want::Owned, result);
+        }
+        if matches!(self.ty(value.ty), Type::Optional(_)) {
+            w.text("(");
+            self.expected(w, value, At::Any, Want::Owned, value.ty);
+            return w.text(").map(::std::rc::Rc::new)");
+        }
+        let optional = matches!(self.ty(result), Type::Optional(_));
+        if optional {
+            w.text("::std::option::Option::Some(");
+        }
+        if let Some(text) = self.list_field(value) {
+            w.mapped(value.origin, |w| w.text(&text));
+        } else {
+            w.text("::std::rc::Rc::new(");
+            self.expected(w, value, At::Any, Want::Owned, value.ty);
+            w.text(")");
+        }
+        if optional {
+            w.text(")");
+        }
+    }
+
+    /// `let xs = f(...)` with a list in an `Rc` that the code only reads: a name for the count, and a view of the list
+    /// for `xs`.
+    pub(super) fn counted_let(&self, w: &mut CodeWriter, local: LocalId, call: &Expr) {
+        let info = self.local(local);
+        let name = spell_local(&info.name);
+        let holder = format!("cn_h_{}", name.trim_start_matches("r#"));
+        w.text(&format!("let {holder} = "));
+        self.counted.set(true);
+        self.expected(w, call, At::Any, Want::Owned, call.ty);
+        w.text(";");
+        w.newline();
+        w.text("let ");
+        w.mapped(info.origin, |w| w.text(&name));
+        w.text(&format!(": {} = ", self.type_text(info.ty, true)));
+        w.text(&match self.ty(info.ty) {
+            Type::Optional(_) => format!("{holder}.as_deref().map(::std::vec::Vec::as_slice);"),
+            _ => format!("&{holder};"),
+        });
+    }
+
     /// The value of a list field behind an `Rc`: the count of another such field, or a new `Rc`.
     pub(super) fn list_field(&self, value: &Expr) -> Option<String> {
         let ExprKind::Use {
@@ -106,8 +220,9 @@ impl Body<'_> {
         let (Step::Field(index), holders) = place.steps.split_last()? else {
             return None;
         };
-        if matches!(place.root, Root::State(_))
-            || holders.iter().any(|step| !matches!(step, Step::Field(_)))
+        if !place.counted_holders()
+            || *mark == StoreMark::Move
+                && holders.iter().any(|step| !matches!(step, Step::Field(_)))
         {
             return None;
         }

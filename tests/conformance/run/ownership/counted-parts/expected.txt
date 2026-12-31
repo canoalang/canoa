@@ -1,0 +1,72 @@
+["a0", "b0", "end"] 3 a0 a0+b0+end true
+2
+2
+3
+["a0!", "b0!", "end!"]
+true
+3
+3
+["mine", "b1", "end", "grown"] ["a1", "b1", "end"]
+["w", "w0"] 2 false
+1 1
+["a0", "b0", "end"]
+2
+a0/b0/end
+["own", "k1"] 2 false
+3 2
+null
+3
+none
+[] 0 true
+5 3
+["other"]
+4
+a2/b2/end
+[["w", "w0"], ["own", "k1"], []]
+{ title: "title", key: "k0", words: ["w", "w0"], count: 3, note: "" } TEXT 0 k0? true true
+3 true false true
+k0 false
+{ title: "title", key: "k1", words: ["w", "w1"], count: 3, note: "" } TEXT 1 k1? true true
+3 true false true
+k0 false
+{ title: "title", key: "k2", words: ["w", "w2"], count: 3, note: "" } TEXT 2 k2? true true
+3 true false true
+k1 false
+["text 0", "text 1", "text 2"] Map { "k0": 3, "k1": 3, "k2": 3 }
+["a7", "b7", "end"] 3 a7 a7+b7+end false
+2
+2
+3
+["a7!", "b7!", "end!"]
+true
+3
+3
+["mine", "b1", "end", "grown"] ["a1", "b1", "end"]
+["w", "w0"] 2 false
+1 1
+["a0", "b0", "end"]
+2
+a0/b0/end
+["own", "k1"] 2 false
+3 2
+null
+3
+none
+[] 0 true
+5 3
+["other"]
+4
+a2/b2/end
+[["w", "w0"], ["own", "k1"], []]
+{ title: "title", key: "k0", words: ["w", "w0"], count: 3, note: "" } TEXT 0 k0? true true
+3 true false true
+k0 false
+{ title: "title", key: "k1", words: ["w", "w1"], count: 3, note: "" } TEXT 1 k1? true true
+3 true false true
+k0 false
+{ title: "title", key: "k2", words: ["w", "w2"], count: 3, note: "" } TEXT 2 k2? true true
+3 true false true
+k1 false
+["text 0", "text 1", "text 2"] Map { "k0": 3, "k1": 3, "k2": 3 }
+10
+{ entries: Map { "k0": { key: "k7", lines: ["a7", "b7", "end"], sizes: [7, 8], line: { text: "text 7", words: ["w", "w7"], note: "", last: "last" } }, "k1": { key: "k1", lines: ["a1", "b1", "end"], sizes: [1, 2], line: { text: "text 1", words: ["w", "w1"], note: "", last: null } }, "k2": { key: "k2", lines: ["a2", "b2", "end"], sizes: [2, 3], line: { text: "text 2", words: ["w", "w2"], note: "", last: "last" } } }, order: [{ key: "k0", lines: ["a0", "b0", "end"], sizes: [0, 1], line: { text: "text 0", words: ["w", "w0"], note: "", last: null } }, { key: "k1", lines: ["a1", "b1", "end"], sizes: [1, 2], line: { text: "text 1", words: ["w", "w1"], note: "", last: null } }, { key: "k2", lines: ["a2", "b2", "end"], sizes: [2, 3], line: { text: "text 2", words: ["w", "w2"], note: "", last: "last" } }], hits: 10, title: "title" }
