@@ -5,7 +5,7 @@ not gate evidence** (testing 12.4): `ci/gate_steps.py` refuses both hosts.
 
 | Part | Date, commit | Computer |
 | --- | --- | --- |
-| Workloads | 2026-12-31, `818da6af` | Apple M5 Pro, 15 cores, macOS 27.3.1 |
+| Workloads | 2026-12-31, `818da6af`; `recount` and `text-scan` on Rust, `e953b1d1` | Apple M5 Pro, 15 cores, macOS 27.3.1 |
 | Compiler, server | 2026-12-26, `f5f036da` | Intel Core i9-10850K, 20 cores, Linux 7.3.0-23-generic x86_64, power profile `performance`; the programs run on 14 of the cores |
 
 On the Mac no other builds or tests ran during the measurements, but the desktop was in use: the load average was 4 to 5.
@@ -27,7 +27,7 @@ with the name `gtime` gave the peak memory of `wait4`, the number that `/usr/bin
 ## Workloads
 
 Each cell is time / memory, as a ratio to the hand-written program. A number above its limit is **bold**. The limit is
-that of TypeScript / Rust / Swift / Kotlin. 76 of 85 measurements with a limit are inside it in time and memory. The run of
+that of TypeScript / Rust / Swift / Kotlin. 78 of 85 measurements with a limit are inside it in time and memory. The run of
 2026-12-26 had 84, on the Linux computer: its ratios do not compare with these.
 
 | Workload | Limit | Node | Bun | Rust | Swift | Kotlin |
@@ -43,22 +43,22 @@ that of TypeScript / Rust / Swift / Kotlin. 76 of 85 measurements with a limit a
 | numeric-loop-i32 | 1.1 / 1.1 / 1.1 / 1.1 | 1.00 / 1.04 | 1.00 / 1.09 | 1.00 / 1.02 | 1.00 / 1.03 | 1.02 / 1.05 |
 | numeric-loop-i64 | 1.1 / 1.1 / 1.1 / 1.1 | 1.02 / 1.04 | 1.00 / 1.05 | 1.01 / 1.03 | 1.00 / 1.02 | 1.05 / 1.05 |
 | numeric-loop-int | 2 / 2 / 2 / 2.2 | 0.56 / 1.06 | 0.56 / 1.11 | 1.00 / 1.02 | 1.06 / 1.05 | 0.91 / 1.06 |
-| recount | 1.5 / 1.5 / 1.5 / 1.5 | 1.00 / 1.04 | 1.01 / 1.08 | **2.50** / 1.06 | 1.16 / 1.18 | 1.28 / 1.04 |
+| recount | 1.5 / 1.5 / 1.5 / 1.5 | 1.00 / 1.04 | 1.01 / 1.08 | 1.19 / 1.06 | 1.16 / 1.18 | 1.28 / 1.04 |
 | reducer-history | none | 1.63 / 1.14 | 1.26 / 1.15 | 0.91 / 0.92 | 1.01 / 1.01 | 1.66 / 0.96 |
 | reducer-immutable | 1.2 / 1.2 / 1.2 / 1.2 | 0.52 / 1.14 | 1.05 / 1.12 | 0.39 / 1.10 | 1.05 / 1.08 | 0.63 / 0.98 |
 | reducer-in-place | 1.1 / 1.1 / 1.1 / 1.1 | 0.49 / 1.03 | 0.48 / 1.04 | 1.06 / 1.10 | 0.99 / **1.14** | 0.72 / 0.69 |
 | render | 1.4 / 1.2 / 1.4 / 1.1 | 0.58 / 0.82 | 0.94 / 1.01 | 0.72 / 1.02 | 1.06 / 1.04 | 0.87 / 1.04 |
 | state-machine | 1.1 / 1.1 / 1.1 / 1.1 | 0.64 / 1.04 | **1.12** / 1.06 | **1.29** / 1.04 | 0.82 / 1.08 | **1.35** / 1.02 |
-| text-scan | 1.5 / 1.5 / 1.5 / 1.5 | 0.79 / 1.04 | 0.84 / 1.09 | **2.22** / 1.10 | 0.83 / 1.12 | 1.11 / 0.99 |
+| text-scan | 1.5 / 1.5 / 1.5 / 1.5 | 0.79 / 1.04 | 0.84 / 1.09 | 1.20 / 1.11 | 0.83 / 1.12 | 1.11 / 0.99 |
 | tree-leaves | 1.5 / 1.5 / 1.5 / 1.5 | 0.90 / 1.09 | 1.04 / 1.10 | 1.02 / 1.01 | 0.91 / 0.89 | 0.64 / 1.00 |
 | view-model | none | 0.92 / 1.04 | 0.64 / 1.12 | 4.27 / 1.06 | 1.53 / 1.03 | 0.86 / 0.92 |
 
 **No change of the compiler since 2026-12-26 made these misses.** The compiler of that day gives them on the Mac too, so
 the computer and its tools make the difference to the Linux run. The six workloads with a miss ran again on the
 same day, with this compiler and with that of the run of 2026-12-26 (`f5f036da`). Each cell is time / memory in the run of
-the table, in the second run and with the older compiler:
+`818da6af`, in the second run and with the older compiler:
 
-| Miss | Table | Again | Older compiler |
+| Miss | First run | Again | Older compiler |
 | --- | ---: | ---: | ---: |
 | derived-list, Rust | 1.67 / 1.12 | 1.91 / 1.12 | 1.84 / 1.13 |
 | derived-list, Swift | 1.23 / 1.83 | 1.32 / 1.83 | 1.26 / 1.83 |
@@ -70,8 +70,9 @@ the table, in the second run and with the older compiler:
 | state-machine, Rust | 1.29 / 1.04 | 1.16 / 1.04 | 1.11 / 1.04 |
 | text-scan, Rust | 2.22 / 1.10 | 2.27 / 1.11 | 2.22 / 1.11 |
 
-- `recount`, `text-scan` and `derived-list` on Rust are the misses in time that need work: 27 against 11 ms, 188 against
-  85 ms and 8 against 5 ms.
+- `recount` and `text-scan` on Rust are inside the limit since `e953b1d1` (CD-rust-47, CD-rust-48): 14 against 11 ms and
+  102 against 85 ms. The table holds these runs.
+- `derived-list` on Rust still needs work: 8 against 5 ms.
 - `state-machine` on Kotlin takes 21 against 15 ms, in each run. On the native targets and Bun it takes 1 to 3 ms, too
   little for a limit of 1.1 on this computer. The second run on Node gave no ratio.
 - `derived-list` and `json-encode` on Swift are above the limit in memory only: 36 against 19 MB and 76 against 57 MB.
