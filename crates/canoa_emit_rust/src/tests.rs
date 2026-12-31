@@ -1875,15 +1875,15 @@ fn split_parts_stay_views_until_they_escape() {
     canoa_ir::validate(&ir);
     let text = emit(&ir, &EmitOptions::default()).files.remove(0).text;
     for line in [
-        "let parts = cn_rt::str_split_view(s, sep).collect::<::std::vec::Vec<&str>>();",
+        "let parts = cn_rt::Parts::new(cn_rt::str_split_view(s, sep));",
         "return parts[(0i64) as usize].to_string();",
         "let parts = cn_rt::str_split(s, \",\");",
-        "let parts = s.split(\";;\").collect::<::std::vec::Vec<&str>>();",
+        "let parts = cn_rt::Parts::new(s.split(\";;\"));",
         "for part in parts.iter().copied() {",
         "cn_o.push_str(part)",
         "let cn_t1 = text.split('\\n');",
         "for line in cn_t1 {",
-        "let fields = line.split(',').collect::<::std::vec::Vec<&str>>();",
+        "let fields = cn_rt::Parts::new(line.split(','));",
         "cn_o.push_str(fields[(0i64) as usize])",
         "(&fields).len() as i64",
         "let kept = fields[(1i64) as usize].to_string();",

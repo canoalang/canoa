@@ -763,7 +763,7 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-23 | 7.2, 8, 13 | The outer parentheses of a printed form stand only where it is an operand ... |
 | CD-rust-24 | 3.5, 7, 9 | A copy of a value whose type has `TypeDecl::clone_method` is printed `Clone::clone(r)`, not `<e>.clone()` |
 | CD-rust-25 | 3.7, 7.5, 9 | A `const` alias of a part of a top-level `let` borrows from a guard `cn_g<n>` that a `drop` ends after its last use |
-| CD-rust-26 | 4.4, 13 | A `split` whose list is only iterated, indexed and measured keeps `&str` parts (`Vec<&str>` or the iterator); a part that escapes becomes a `String` (owner, conflict C19) |
+| CD-rust-26 | 4.4, 13 | A `split` whose list is only iterated, indexed and measured keeps `&str` parts (`cn_rt::Parts` or the iterator); a part that escapes becomes a `String` (owner, conflict C19) |
 | CD-rust-27 | 5.1, 5.2 | A phantom type parameter gets the field `cn_marker: PhantomData<fn() -> T>` (in an enum, in the first variant), and the derive list becomes impls with no bound on it (owner, conflict C13) |
 | CD-rust-28 | 4.1 | A list, a map, a tuple, an optional or an unnamed record of functions over a type parameter is built again where it enters or leaves a generic declaration; an `&` place and a named generic type with such a function are the error `rust-generic-function` |
 | CD-rust-29 | 5.7 | A top-level `let` that is a list of plain elements, whose every use is one access, stands in its thread-local as a `cn_rt::CnList` ... |
@@ -784,6 +784,8 @@ This section lists every "(CD-...)" mark of the chapters, grouped by chapter. Ea
 | CD-rust-44 | 7.4 | The text and the inner text of an enum without payload and without raw values are a `&'static str` |
 | CD-rust-45 | 7.4 | A chain of `replaceAll` calls that each replace one ASCII character is one pass over the text |
 | CD-rust-46 | 7.4 | A host can give a faster form of `replace_signs_to` in `CN_REPLACE_SIGNS` |
+| CD-rust-47 | 7.1 | A loop that only adds one number of each element tests one sum for each 256 elements, and each sum only near the limit of `int` |
+| CD-rust-48 | 13 | The list of a `split` in the view form holds up to eight parts with no allocation |
 
 ### targets/swift.md
 

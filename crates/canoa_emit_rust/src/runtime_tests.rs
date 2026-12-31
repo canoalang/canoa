@@ -760,3 +760,45 @@ fn display_keeps_outer_and_inner_text_distinct_through_generic_containers() {
         "[]"
     );
 }
+
+/// `int_sum` is the loop that tests and stores each sum, also in what a trap leaves in the total.
+#[test]
+fn a_sum_of_parts_is_the_sum_of_a_loop() {
+    const MAX: i64 = 9_007_199_254_740_991;
+    let mut lists: Vec<Vec<i64>> = vec![vec![], vec![MAX], vec![-MAX, -1], vec![MAX, 1, -5]];
+    for len in [255, 256, 257, 600] {
+        lists.push((0..len).map(|i| i * 7919 % 1000 - 500).collect());
+        lists.push(vec![MAX / 256; len as usize]);
+        lists.push(
+            (0..len)
+                .map(|i| if i % 2 == 0 { MAX } else { -MAX })
+                .collect(),
+        );
+        lists.push(
+            (0..len)
+                .map(|i| if i == len - 1 { MAX } else { 1 })
+                .collect(),
+        );
+    }
+    for list in &lists {
+        for start in [0, 1, -1, MAX, -MAX] {
+            let (mut parts, mut each) = (start, start);
+            let left = run(|| cn_rt::int_sum(&mut parts, list.iter(), |x| *x));
+            let right = run(|| {
+                for x in list {
+                    each = cn_rt::int_add(each, *x);
+                }
+            });
+            assert_eq!((left, parts), (right, each), "{start} {}", list.len());
+        }
+    }
+}
+
+#[test]
+fn eight_parts_of_a_text_stand_in_the_value() {
+    for len in 1..=20 {
+        let text = vec!["x"; len].join(",");
+        let all: Vec<_> = text.split(',').collect();
+        assert_eq!(cn_rt::Parts::new(text.split(',')).to_vec(), all);
+    }
+}

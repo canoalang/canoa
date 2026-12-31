@@ -1,0 +1,58 @@
+// A loop that only adds one number of each element (rust.md, section 7): each sum is tested, also the ones that
+// leave the range and come back.
+type Item = { id: int, qty: int, pair: [int, int] }
+type State = { items: Item[], total: int }
+
+fn recount(&state: State) {
+  state.total = 0
+  for (const it of state.items) { state.total += it.qty }
+}
+
+fn second(items: Item[]): int {
+  let total = 5
+  for (const it of items) { total += it.pair[1] }
+  return total
+}
+
+fn addAll(xs: int[], &total: int) {
+  for (const x of xs) { total += x }
+}
+
+fn guarded(xs: int[], start: int): int {
+  let total = start
+  for (const x of xs) {
+    if (x > 1) { continue }
+    total += x
+  }
+  return total
+}
+
+fn doubled(xs: int[]): int {
+  let total = 1
+  for (const x of xs) { total += total + x }
+  return total
+}
+
+export fn main() {
+  let items: Item[] = []
+  for (const i of 0..<1000) { items.push({ id: i, qty: i % 7 - 3, pair: [i, i * i] }) }
+  let state: State = { items: items, total: 9 }
+  recount(&state)
+  print(state.total)
+  print(second(items))
+  print(second([]))
+  print(guarded([1, 2, -3], 4))
+  print(doubled([1, 2, 3]))
+
+  let total = 0
+  addAll([], &total)
+  print(total)
+  addAll([int.MAX, -int.MAX, -int.MAX, int.MAX, int.MAX], &total)
+  print(total)
+  let long: int[] = []
+  for (const i of 0..<600) { long.push(i % 2 == 0 ? -int.MAX : int.MAX) }
+  addAll(long, &total)
+  print(total)
+  addAll(long.toReversed(), &total)
+  print("not reached")
+}

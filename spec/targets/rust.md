@@ -441,7 +441,7 @@ A read-only string is `&str` and an owned string is `String` (note 15). The prin
 | --- | --- | --- |
 | a string literal | read-only | `"text"` |
 | a string literal | owned | `"text".to_string()`; `String::new()` for `""` |
-| a `&str` result of `str_slice`, `str_slice_from`, `trim`, `trimStart` or `trimEnd`; the `Option<&str>` result of `before`, `after`, `beforeLast`, `afterLast`, `stripPrefix` or `stripSuffix`; the result of `splitOnce`; a part of the view form of `split` (row 131, CD-rust-26): an element of its `Vec<&str>` and the variable of a `for` over it | a store marked move or copy, a `return`, a capture or an owned argument; a store marked alias (a `const` of a `trim` view, VAL4) keeps the `&str` (section 9) | `<expr>.to_string()` for a `&str`; `<expr>.map(str::to_owned)` for an `Option<&str>`; the store form of row 148 for `splitOnce` |
+| a `&str` result of `str_slice`, `str_slice_from`, `trim`, `trimStart` or `trimEnd`; the `Option<&str>` result of `before`, `after`, `beforeLast`, `afterLast`, `stripPrefix` or `stripSuffix`; the result of `splitOnce`; a part of the view form of `split` (row 131, CD-rust-26): an element of its list and the variable of a `for` over it | a store marked move or copy, a `return`, a capture or an owned argument; a store marked alias (a `const` of a `trim` view, VAL4) keeps the `&str` (section 9) | `<expr>.to_string()` for a `&str`; `<expr>.map(str::to_owned)` for an `Option<&str>`; the store form of row 148 for `splitOnce` |
 | the same `&str` result | an append (template, `TextWriter.write`, `print`) | pushed as it is: `cn_o.push_str(<expr>)` |
 | an owned `String` | read-only | `&s` |
 | an `Option<String>` | read-only | `s.as_deref()` |
@@ -1613,7 +1613,7 @@ The tables give the printed form of each IR node (`../toolchain/ir.md`, section 
 | `If` | `if c' { ... } else { ... }`; an empty `else` is left out; an `else` block that holds one `If` prints `else if` |
 | `While` | `while c' { ... }`; `while (true)` prints `loop { ... }`; with a label `'cn_l<n>: while ...` |
 | `ForRange` | `for i in a'..b' { ... }`; closed `a'..=b'`; `.reversed()` prints `(a'..b').rev()`; `.step(n)` prints `(a'..b').step_by(cn_rt::step(n'))`; the ops in the order written |
-| `ForEach`, `View`, over an array or a set | `for x in xs'.iter() { ... }` |
+| `ForEach`, `View`, over an array or a set | `for x in xs'.iter() { ... }`; with ownership on, a loop over an array whose body is only `total += e` with a `Checked` sum prints `cn_rt::int_sum(&mut total', xs'.iter(), \|x\| e');` when `e` is `x` or a field of it, and `total` and `xs` are locals or fields of locals (CD-rust-47) |
 | `ForEach`, `Consume`, over an array | `for x in xs' { ... }` |
 | `ForEach`, `Mut` | `for x in xs'.iter_mut() { ... }` |
 | `ForEach`, `View`, over a listing of a map or a set | `for cn_t<n> in m'.iter() { ... }`, where `cn_t<n>` is a `&(K, V)`; `m'.iter_keys()`, `m'.iter_values()` and `s'.iter()` give one part. Any other loop over a listing walks the `Vec` of `m'.entries()`, `m'.keys()`, `m'.values()` or `s'.values()` |
@@ -2333,7 +2333,7 @@ Each name is `cn_rt::<name>`. Functions marked (i) carry `#[inline(always)]`.
 
 | Item | Signature |
 | --- | --- |
-| checked arithmetic | `int_add(a: i64, b: i64) -> i64`, `int_sub`, `int_mul`, `int_div`, `int_rem`, `int_pow` (i) |
+| checked arithmetic | `int_add(a: i64, b: i64) -> i64`, `int_sub`, `int_mul`, `int_div`, `int_rem`, `int_pow` (i); `int_sum<T>(total: &mut i64, xs: slice::Iter<T>, f: impl Fn(&T) -> i64)` (i, CD-rust-47) |
 | index arithmetic | `idx_add(a: i64, b: i64) -> i64`, `idx_mul`, `idx_checked_add`, `idx_checked_mul` (i) |
 | conversions | `int_from_float(x: f64) -> i64`, `int_from_i64(x: i64) -> i64`, `int_from_u64(x: u64) -> i64`, `fit<T: TryFrom<S>, S>(x: S) -> T`, `char_from(n: i64) -> char`, `int_in(x: i64) -> i64` (i) |
 | fixed-width division | `wrap_div<T: CnFixed>(a: T, b: T) -> T`, `wrap_rem`; `CnFixed` is a trait of the part with one impl for each type of `i8` to `u64`, so one name serves the eight types (CD-rust-7) (i) |
@@ -2585,7 +2585,7 @@ The names of a printed closure are made names with the reserved prefix (`cn_v`, 
 | 128 | `string.includes` | `s.contains(t)` |
 | 129 | `string.startsWith` | `s.starts_with(t)` |
 | 130 | `string.endsWith` | `s.ends_with(t)` |
-| 131 | `string.split` | the view form (CD-rust-26) when a local that is never assigned holds the list, each use of that local is a `for` over it, an index of it or the receiver of `length`, and `s` and `t` are each a literal, a part of another view form, or a local that is never assigned, moved or an alias: `s.split(t)` when one `for` is the only use, else `s.split(t).collect::<Vec<&str>>()`; `t` is a `char` literal when it is one scalar, and `cn_rt::str_split_view(s, t)` stands for `s.split(t)` when `t` is not a non-empty literal; a `for` that does not consume the `Vec<&str>` reads `.iter().copied()`. Each part is a `&str` of the text, converted to `String` by section 4.4 where it is stored, returned, captured or passed owned. Every other `split` has the materialized form: native `s.split(t).map(String::from).collect::<Vec<String>>()` when `t` is a non-empty literal; else `cn_rt::str_split(s, t)` |
+| 131 | `string.split` | the view form (CD-rust-26) when a local that is never assigned holds the list, each use of that local is a `for` over it, an index of it or the receiver of `length`, and `s` and `t` are each a literal, a part of another view form, or a local that is never assigned, moved or an alias: `s.split(t)` when one `for` is the only use, else `cn_rt::Parts::new(s.split(t))`, a list of `&str` with room for eight parts in the value itself (CD-rust-48); `t` is a `char` literal when it is one scalar, and `cn_rt::str_split_view(s, t)` stands for `s.split(t)` when `t` is not a non-empty literal; a `for` that does not consume the list reads `.iter().copied()`. Each part is a `&str` of the text, converted to `String` by section 4.4 where it is stored, returned, captured or passed owned. Every other `split` has the materialized form: native `s.split(t).map(String::from).collect::<Vec<String>>()` when `t` is a non-empty literal; else `cn_rt::str_split(s, t)` |
 | 132 | `string.lines` | `s.lines().map(String::from).collect::<Vec<String>>()` |
 | 133 | `string.trim` | `cn_rt::str_trim(s)` (a `&str`) |
 | 134 | `string.trimStart` | `cn_rt::str_trim_start(s)` (a `&str`) |
@@ -5129,6 +5129,8 @@ All checks ran with rustc 1.100.1 on x86-64 Linux, with `-D warnings`. The build
 | CD-rust-44 | The text and the inner text of an enum without payload and without raw values are a `&'static str`. | Each `${tag}` made a `String` of a text that the program holds already. | 7.4 |
 | CD-rust-45 | A chain of `replaceAll` calls that each replace one ASCII character by a constant text is one pass over the text, eight bytes at a time. | Each call made a text of its own. This is how a program escapes HTML without a function of the compiler. `html.escape` uses the same function. | 7.4 |
 | CD-rust-46 | `cn_rt::CN_REPLACE_SIGNS` holds a function of the host that does the work of `replace_signs_to`. Without one the safe form of the runtime does it. | A text for HTML goes over in parts of a few bytes, and safe Rust tests the room and calls `memcpy` for each part. A host that writes 16 bytes at a time takes two thirds of the time for a text with two signs, and half of it for a long one, but it needs `unsafe` code, which the output does not hold (section 2.3). | 7.4 |
+| CD-rust-47 | A loop that only adds one number of each element to a total is `cn_rt::int_sum`. For each 256 elements it adds the values and their sizes. When the size of the total and these sizes together stay in the range, no sum of the part can leave it, so one test is enough. Any other part is added, tested and stored one by one. | LLVM makes no vector code of a loop that tests and stores each sum: `recount` took 2.50 times the hand-written program, and takes 1.2 times. The trap is at the same element, and the total holds the last good sum (ERR3, point 4). | 7.1 |
+| CD-rust-48 | The list of a `split` in the view form is `cn_rt::Parts`: up to eight parts stand in the value, and a longer list is a `Vec<&str>`. `parse_int` reads the digits one time. | A `Vec` for the fields of each line was one allocation for each line: `text-scan` took 2.22 times the hand-written program, and takes 1.2 times. | 13 |
 
 ## 18. Problems found in decisions and chapters
 

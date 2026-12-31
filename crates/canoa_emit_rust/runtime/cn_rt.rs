@@ -167,13 +167,48 @@ pub fn int_mul(a: i64, b: i64) -> i64 {
     }
 }
 
+/// `for (const x of xs) { total += f(x) }`, `Checked`. LLVM makes no vector code of a loop that tests each sum. A
+/// part whose absolute values keep `total` in the range has no sum outside it, so it needs one test. The sums of any
+/// other part are tested and stored one by one: after a trap `total` holds the last of them (ERR3, point 4).
+#[inline(always)]
+pub fn int_sum<T>(total: &mut i64, xs: std::slice::Iter<'_, T>, f: impl Fn(&T) -> i64) {
+    // 256 values of the range add to at most 2^61.
+    for part in xs.as_slice().chunks(256) {
+        let (mut sum, mut size) = (0i64, 0u64);
+        for x in part {
+            let x = f(x);
+            sum = sum.wrapping_add(x);
+            size = size.wrapping_add(x.unsigned_abs());
+        }
+        if total.unsigned_abs().wrapping_add(size) <= MAX as u64 {
+            *total += sum;
+        } else {
+            for x in part {
+                *total = int_add(*total, f(x));
+            }
+        }
+    }
+}
+
 /// NUM5 accepts ASCII decimal digits and an optional minus, never a plus.
 pub fn parse_int(text: &str) -> Option<i64> {
-    let digits = text.strip_prefix('-').unwrap_or(text);
-    if digits.is_empty() || !digits.as_bytes().iter().all(u8::is_ascii_digit) {
+    let (minus, digits) = match text.as_bytes() {
+        [b'-', digits @ ..] => (true, digits),
+        digits => (false, digits),
+    };
+    if digits.is_empty() {
         return None;
     }
-    text.parse::<i64>().ok().filter(|&n| !out_of_range(n))
+    let mut n = 0i64;
+    for byte in digits {
+        let digit = byte.wrapping_sub(b'0');
+        // `n` is at most 2^53 here, so the next one fits in 64 bits.
+        if digit > 9 || n > MAX {
+            return None;
+        }
+        n = n * 10 + i64::from(digit);
+    }
+    (n <= MAX).then_some(if minus { -n } else { n })
 }
 
 /// `a.div(b)` with `zeroTest`: toward zero. `MIN.div(-1)` cannot occur for `int`.
@@ -869,6 +904,44 @@ pub fn str_last_index_of(s: &str, t: &str) -> Option<i64> {
 
 pub fn str_split(s: &str, t: &str) -> Vec<String> {
     str_split_view(s, t).map(String::from).collect()
+}
+
+/// The parts of a `split` in the view form that a local holds. Up to eight stand in the value itself: a list for the
+/// fields of each line of a text costs an allocation for each line.
+pub struct Parts<'a> {
+    few: [&'a str; 8],
+    len: usize,
+    /// All parts, when there are more than eight.
+    many: Vec<&'a str>,
+}
+impl<'a> Parts<'a> {
+    #[inline(always)]
+    pub fn new(mut from: impl Iterator<Item = &'a str>) -> Self {
+        let (mut few, mut len, mut many) = ([""; 8], 0, Vec::new());
+        for part in from.by_ref().take(8) {
+            few[len] = part;
+            len += 1;
+        }
+        if len == 8
+            && let Some(part) = from.next()
+        {
+            many.extend(few);
+            many.push(part);
+            many.extend(from);
+        }
+        Self { few, len, many }
+    }
+}
+impl<'a> std::ops::Deref for Parts<'a> {
+    type Target = [&'a str];
+    #[inline(always)]
+    fn deref(&self) -> &Self::Target {
+        if self.many.is_empty() {
+            &self.few[..self.len]
+        } else {
+            &self.many
+        }
+    }
 }
 
 /// The parts of `str_split` as views of `s` (`targets/rust.md`, row 131).
