@@ -1033,19 +1033,33 @@ fn argument_list(parse: &Parse, at: u32) -> Option<NodeId> {
         .max_by_key(|id| tokens_of(parse, *id).start)
 }
 
-/// The index of the argument at `at`: the commas of the list before it.
+/// The index of the argument at `at`: the separators of the list before it. A separator is a comma, or
+/// the line end after an argument with no comma.
 fn argument_index(parse: &Parse, list: NodeId, at: u32) -> u32 {
     let tokens = &parse.tokens;
     let children = children(parse, list);
-    tokens_of(parse, list)
-        .filter(|token| {
-            tokens.kind(*token) == K::Comma
-                && tokens.span(*token).start < at
-                && !children
-                    .iter()
-                    .any(|child| tokens_of(parse, *child).contains(token))
-        })
-        .count() as u32
+    let mut count = 0;
+    let mut line_end = false; // The last argument has a line end after it, and no comma yet.
+    let mut argument = false; // An argument stands before the token, with no separator between.
+    for token in tokens_of(parse, list) {
+        if tokens.span(token).start >= at {
+            break;
+        }
+        if (children.iter()).any(|child| tokens_of(parse, *child).contains(&token)) {
+            count += u32::from(line_end);
+            (line_end, argument) = (false, true);
+            continue;
+        }
+        match tokens.kind(token) {
+            K::Comma => {
+                count += 1;
+                (line_end, argument) = (false, false);
+            }
+            K::Newline => line_end |= argument,
+            _ => {}
+        }
+    }
+    count + u32::from(line_end)
 }
 
 pub fn signature_help(
@@ -1864,5 +1878,17 @@ export fn main() {
             (outer.label.as_str(), outer.active),
             ("fn print<T extends Display>(value: T)", 0)
         );
+    }
+
+    #[test]
+    fn signature_help_counts_the_line_ends_between_arguments() {
+        let source = "fn add(a: int, b: int): int { return a + b }\nexport fn main() { print(add(\n  1 \n  22\n)) }\n";
+        let (snapshot, built) = build(source);
+        assert!(built.diagnostics.is_empty(), "{:?}", built.diagnostics);
+        let file = main(&snapshot, &built);
+        for (text, active) in [("add(\n  1", 0), ("add(\n  1 \n  2", 1)] {
+            let help = signature_help(&snapshot, &built, file, after(source, text)).unwrap();
+            assert_eq!(help.active, active);
+        }
     }
 }

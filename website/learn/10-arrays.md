@@ -49,6 +49,7 @@ export fn main() {
 
 - All elements have one type. `[1, 2.5]` is a `float[]`, because an `int` fits a `float`.
 - `[]` alone says nothing about its elements, so write the type.
+- With one element on each line, the commas are optional. `canoa fmt` writes them.
 - A literal with different types, `["Ana", 31]`, is a [tuple](07-records-and-tuples.md#tuples).
 
 To build an array from numbers, push in a loop or map over a filled array:

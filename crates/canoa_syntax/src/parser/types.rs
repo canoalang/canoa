@@ -120,7 +120,9 @@ impl Parser<'_> {
     pub(super) fn inter_type(&mut self, constraint: bool) -> Option<Span> {
         let lhs = self.start();
         let literal = self.postfix_type();
-        if !self.at(K::Amp) {
+        // In a list, a `&` that starts a line starts the next parameter (section 4.5).
+        let next = self.place().list && self.nl_at(self.pos);
+        if !self.at(K::Amp) || next {
             return literal;
         }
         self.literal_type(literal);
@@ -130,7 +132,7 @@ impl Parser<'_> {
             .last()
             .is_some_and(|node| node.kind == K::RecordType);
         let m = self.wrap(lhs)?;
-        while self.eat(K::Amp) {
+        while !(self.place().list && self.nl_at(self.pos)) && self.eat(K::Amp) {
             let literal = self.postfix_type();
             self.literal_type(literal);
             records &= self

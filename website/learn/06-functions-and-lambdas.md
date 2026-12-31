@@ -46,6 +46,8 @@ Hello, Ana
 - A function without a result type gives nothing (`void`).
 - The body is always a block. `fn double(x: int): int => x * 2` is an error; that short form
   belongs to lambdas.
+- With one parameter or one argument on each line, the commas are optional. A line that starts
+  with `-`, `(` or `[` is then the next argument. `canoa fmt` writes the commas.
 - The order of functions in a file does not matter.
 
 A result type is checked on every path:

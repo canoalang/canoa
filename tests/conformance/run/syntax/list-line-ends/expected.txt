@@ -1,0 +1,6 @@
+Manaus: 180
+Santarém: 120
+Belém: 60
+crew: 3
+numbers: 4
+[[1, 2], [3, 4]]

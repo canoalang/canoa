@@ -467,7 +467,7 @@ The parser keeps a stack of places. A place opens with the construct that holds 
 | the body of an `impl`, and the body of a `#if` branch inside an `impl` | type parameters and type arguments `< >` |
 | the body of an expression arm of `match`, from after its `=>` to the end of the arm | a template hole `${ }`, and the pattern and the guard of a `match` arm, from the start of the arm to its `=>` |
 
-A place that opens inside another place replaces it until it closes. So a block inside parentheses, the body of a lambda passed as an argument, is line-sensitive again, and the parentheses of a call inside a block are a bracket place. In a bracket place no statement ends, and line ends have no meaning. (CD-grammar-44)
+A place that opens inside another place replaces it until it closes. So a block inside parentheses, the body of a lambda passed as an argument, is line-sensitive again, and the parentheses of a call inside a block are a bracket place. In a bracket place no statement ends, and line ends have no meaning, except between the elements of a list in `( )` or `[ ]` (section 4.5). (CD-grammar-44)
 
 ### 4.2 The rules
 
@@ -509,7 +509,8 @@ The rules read only line ends. Spaces, tabs and comments without a line end chan
 | `return`, `break` or `continue` | a token that can start an expression, other than `.` after `return` | a new statement: the value of `return` and the label of `break` and `continue` stand on the line of the keyword (section 5.8, rule 21) | `return` / `x` returns nothing |
 | `return` | `.` | continues: the expression that starts at `.` is the value of the `return` (section 7.5) | `return` / `.Ok(x)` |
 | a binary operator, `,`, `=`, `=>`, `.`, `?.`, a prefix operator, `const`, `if (c)` | anything | continues (rule 1) | `const sum = price +` / `tax` |
-| anything inside a bracket place | anything | continues: no statement ends inside | `f(` / `a,` / `b)` |
+| anything inside a bracket place, other than a list of section 4.5 | anything | continues: no statement ends inside | `(a` / `+ b)` |
+| a complete element of a list in `( )` or `[ ]` | a token outside the continuation set | a new element (section 4.5) | `f(` / `a` / `b)` |
 
 The hint of the sixth and seventh rows is added by the checker when the first token of the statement is `+`, `-`, `(` or `[` and has `nl`, that is, when the line starts with it (SYN2; `types-and-checking.md`, section 11.6).
 
@@ -587,12 +588,42 @@ fn size(shape: Shape): float {
 }
 ```
 
+### 4.5 The elements of a list
+
+In a list `L(X)` (section 5.1) in `( )` or `[ ]`, a line end separates two elements as a comma does: the arguments of a call, the parameters of a function, a lambda or a function type, the elements of an array, the types of a tuple type, the patterns of a tuple pattern, and the fields of a variant and of its pattern. (CD-grammar-55)
+
+1. **The separator.** After a complete element, the next token t starts the next element when `nl(t)` and t can start an element. A comma stays legal in each place, also at the end of the list, and one list can have both. On one line the comma is required: `f(a b)` misses it.
+2. **The end of an element.** Rule 2 of section 4.2 decides whether t continues the element. So a line that starts with `.`, `?`, `&&` or `*` continues the element above, and a line that starts with `-`, `+`, `&`, `!`, `(` or `[` starts the next one: `[1` / `-1]` has two elements. To continue an element, end its line with the operator or put the element in parentheses, where line ends have no meaning.
+3. **A variant.** A line that starts with `.Variant` continues the element above, so a variant after another element needs the comma.
+4. **Other lists.** The lists in `{ }` and `< >`, and the arms of a `match`, keep their commas.
+5. `canoa fmt` writes the commas (section 10.1).
+
+```canoa
+fn area(
+  width: int
+  height: int
+): int {
+  return width * height
+}
+
+export fn main() {
+  const rows = [
+    [1, 2]
+    [3, 4]
+  ]
+  print(area(
+    rows.length
+    -1
+  ))
+}
+```
+
 ## 5. The grammar
 
 ### 5.1 Notation
 
 - `A = ... ;` defines the rule `A`. `|` separates alternatives, `[ X ]` is an optional `X`, `{ X }` is zero or more `X`, `( ... )` groups. `"fn"` is a token, `IDENT` a token kind, `(* ... *)` a comment.
-- **L(X)** stands for `[ X { "," X } [ "," ] ]`: zero or more `X` separated by commas, with an optional comma at the end. **L1(X)** is the same with at least one `X`.
+- **L(X)** stands for `[ X { "," X } [ "," ] ]`: zero or more `X` separated by commas, with an optional comma at the end. **L1(X)** is the same with at least one `X`. In `( )` and `[ ]`, a line end can stand in place of a comma (section 4.5).
 - `Name` is an `IDENT`. `Word` is an `IDENT` or any keyword (section 3.4). The rules write `Word` only in the places of section 3.4, rule 5, where `_` is the error `underscore-place`.
 - Trivia stand between any two tokens, except where section 3 gives an error, and the rules do not write them. Line ends have meaning only through section 4.
 - The grammar describes the trees that the parser builds without an error. Where the parser accepts a wider form so that the checker can report a better error, the rule says so, and the form is in the grammar.
@@ -1553,6 +1584,7 @@ The message is "This is nested deeper than 256 levels. Split it with a `const` o
 | blank lines | as written, at most one in a row; none at the start of the file, after a `{` and before a `}` |
 | `;` | removed, except before a statement that starts with a token of the continuation set (section 4.2, rule 2), where its removal would join two statements, and after a label, where the next statement would take the label |
 | comma at the end of a list | present when the list is broken over lines; absent when it is on one line, and always absent after the argument of a mark |
+| comma between two elements of a list | written, also where the source has only a line end (section 4.5) |
 | comma after a block arm | removed (section 4.4, rule 3) |
 | parentheses | as written: the formatter adds none and removes none |
 | literals | as written: numbers, strings, `char` literals and the text of templates; a CR LF in the text of a template or after a `\` becomes LF, which keeps the value (section 3.7) |
@@ -1890,3 +1922,4 @@ A row whose rule starts with "Follows from" names the decision that now fixes th
 | CD-grammar-52 | The Name `where` after a `fn` signature on its line is the parser error `where-clause`, and `where` after the expression that follows `of` in the head of a `for` is the parser error `for-where`; neither is a row of SYN14. The parser puts `where` and the tokens after it into one `ErrorNode`, up to the first `{` (in a `fn`) or the `)` of the head (in a `for`), or up to a sync token. | 5.4, 5.7 |
 | CD-grammar-53 | `from` directly before the name of a variant is the mark of CD-types-87. The contextual word is a keyword there only when a word follows it, so `from` and `from(x: int)` are still variants with the name `from`, and no legal program changes its meaning. A `STRING_LIT` as the name of a field in a record literal is read by the parser, and the checker decides whether it is `quoted-field`. | 3.4, 5.4, 5.8 |
 | CD-grammar-54 | `from` and a `STRING_LIT` after a `fn` signature, on the line where it ends, are the node `ExternFile` of the file form. After a `fn` that is not `extern` they are the error `extern-file-place`. No legal program changes its meaning. | 3.4, 5.4 |
+| CD-grammar-55 | In a list in `( )` or `[ ]`, a line end separates two elements as a comma does. The continuation set of section 4.2 decides whether a line continues the element above. `canoa fmt` writes the commas. | 4.5, 10.1 |

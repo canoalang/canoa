@@ -220,6 +220,8 @@ pub(super) fn describe(kind: K) -> String {
 pub(super) struct Place {
     /// Line-sensitive, or a bracket place.
     line: bool,
+    /// The inside of a list in `( )` or `[ ]`, where a line end can separate two elements (section 4.5).
+    list: bool,
     /// The token that closes the place.
     close: K,
     /// The body of an expression arm of a `match` (section 4.4).
@@ -630,6 +632,7 @@ impl<'t> Parser<'t> {
     pub(super) fn place(&self) -> Place {
         self.places.last().copied().unwrap_or(Place {
             line: true,
+            list: false,
             close: EOF,
             arm_body: false,
             cond_then: 0,
@@ -639,6 +642,7 @@ impl<'t> Parser<'t> {
     pub(super) fn push_place(&mut self, line: bool, close: K) {
         self.places.push(Place {
             line,
+            list: false,
             close,
             arm_body: false,
             cond_then: 0,
@@ -669,9 +673,16 @@ impl<'t> Parser<'t> {
         }
     }
 
-    /// In a line-sensitive place, the current token starts a line (section 4.2).
+    /// The current token starts a line, in a place where that can end what stands before it.
     pub(super) fn line_break(&self) -> bool {
-        self.place().line && self.nl_at(self.pos)
+        self.line_break_at(self.pos)
+    }
+
+    /// The token `i` starts a line, in a line-sensitive place (section 4.2) or in a list where a line
+    /// end can separate two elements (section 4.5).
+    pub(super) fn line_break_at(&self, i: usize) -> bool {
+        let place = self.place();
+        (place.line || place.list) && self.nl_at(i)
     }
 
     /// The token closes a place further out (section 9.3, rule 4).
@@ -956,7 +967,8 @@ impl<'t> Parser<'t> {
     }
 
     /// A list `L(X)` of section 5.1 after its opening bracket, with its closing token. `first` holds
-    /// the tokens that start an element; `code` and `what` name an element for an error.
+    /// the tokens that start an element; `code` and `what` name an element for an error. In `( )` and
+    /// `[ ]` a line end separates two elements as a comma does (section 4.5).
     pub(super) fn list(
         &mut self,
         close: K,
@@ -966,6 +978,10 @@ impl<'t> Parser<'t> {
         element: impl Fn(&mut Self),
     ) {
         self.push_place(false, close);
+        let lines = matches!(close, K::RParen | K::RBrack);
+        if let Some(place) = self.places.last_mut() {
+            place.list = lines;
+        }
         let stop = first.with(close).with(K::Comma);
         loop {
             let kind = self.current();
@@ -993,6 +1009,9 @@ impl<'t> Parser<'t> {
             }
             if kind == close || kind == EOF {
                 break;
+            }
+            if lines && first.contains(kind) && self.nl_at(self.pos) {
+                continue;
             }
             let expected = format!("`,` or {}", describe(close));
             if first.contains(kind) {

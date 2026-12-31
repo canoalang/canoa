@@ -30,6 +30,8 @@ An operator that the parser reads only to report it (SYN14), such as `===` or `*
 
 A line that ends inside `( )`, `[ ]` or a record literal, or with a binary operator, a comma or `=>`, continues on the next line.
 
+In a list in `( )` or `[ ]`, such as arguments, parameters and the elements of an array, a line end separates two elements as a comma does. The comma is optional there, and `canoa fmt` writes it. `../language/grammar.md`, section 4.5 gives the rule.
+
 The rule does not depend on spaces.
 
 `return` with no value on its line, followed by a line that starts with `.`, takes the expression that starts at `.` as its value: `return` / `.Ok(x)` returns `.Ok(x)`. Inside the body of an expression arm, a line that has the form of an arm head starts the next arm instead (SYN6). After `break` and `continue`, and after `return` before a line that starts with another token, the statement ends at the line end. `canoa fmt` writes the value on the line of `return`.

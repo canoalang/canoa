@@ -564,6 +564,18 @@ impl Formatter<'_> {
             if trailing && Some(index) == last {
                 docs.push(Doc::comma());
             }
+            // A line end separates these two elements (grammar 4.5): write the comma.
+            let next = (parts[index + 1..].iter()).find(|&&next| !comment(self.kind(next)));
+            let added =
+                trailing && matches!(part, Part::Node(_)) && matches!(next, Some(Part::Node(_)));
+            if added {
+                docs.push(Doc::text(","));
+                if matches!(parts[index + 1], Part::Node(_)) {
+                    docs.push(Doc::line());
+                    previous = None;
+                    continue;
+                }
+            }
             if matches!(self.kind(part), K::LineComment | K::DocComment) {
                 docs.push(Doc::must_break());
             }
@@ -1026,6 +1038,42 @@ fn weekly(user: User, project: Project, day: int, includeDone: bool): string {
 }
 "#;
         assert_eq!(formatted(input), expected);
+    }
+
+    #[test]
+    fn a_line_end_separates_elements_and_the_commas_are_written() {
+        for (source, expected) in [
+            (
+                "fn f(\n  a: string\n  &b: int[]\n  [c, d]: [\n int\n int]\n) {}",
+                "fn f(a: string, &b: int[], [c, d]: [int, int]) {}\n",
+            ),
+            (
+                "const a = [\n  1\n  -1\n  [2]\n  (3)\n  !b\n]",
+                "const a = [1, -1, [2], (3), !b]\n",
+            ),
+            (
+                "const a = [\n  b\n    .c\n    && d,\n  e\n]",
+                "const a = [b.c && d, e]\n",
+            ),
+            (
+                "fn f() {\n  g(\n    a // one\n    /* two */ &b\n    // three\n    ...c\n  )\n}",
+                "fn f() {\n  g(\n    a, // one\n    /* two */ &b,\n    // three\n    ...c,\n  )\n}\n",
+            ),
+            ("const f = (\n  a\n  b\n) => a", "const f = (a, b) => a\n"),
+            (
+                "enum E { A(\n  x: int\n  y: int\n) }",
+                "enum E { A(x: int, y: int) }\n",
+            ),
+        ] {
+            assert_eq!(formatted(source), expected);
+        }
+        for source in [
+            "const a = [1 2]",
+            "f(a b)",
+            "const a = {\n  b: 1\n  c: 2\n}",
+        ] {
+            assert!(!canoa_syntax::parse(source).errors.is_empty(), "{source}");
+        }
     }
 
     #[test]

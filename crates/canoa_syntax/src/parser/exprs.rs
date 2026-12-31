@@ -840,9 +840,8 @@ impl Parser<'_> {
 
     /// Section 3.11, case 4.
     fn type_args_call(&self) -> bool {
-        self.type_args_at(self.pos).is_some_and(|gt| {
-            self.kind_at(gt + 1) == K::LParen && !(self.place().line && self.nl_at(gt + 1))
-        })
+        self.type_args_at(self.pos)
+            .is_some_and(|gt| self.kind_at(gt + 1) == K::LParen && !self.line_break_at(gt + 1))
     }
 
     /// `[` Expr `]`.
@@ -1351,7 +1350,7 @@ impl Parser<'_> {
         let mut j = i + 2;
         let found = loop {
             let kind = self.kind_at(j);
-            if place.line && self.nl_at(j) && !CONTINUATION.contains(kind) {
+            if self.line_break_at(j) && !CONTINUATION.contains(kind) {
                 break false;
             }
             match kind {

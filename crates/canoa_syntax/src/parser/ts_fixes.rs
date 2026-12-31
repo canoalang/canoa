@@ -137,7 +137,8 @@ impl<'t> Parser<'t> {
                 && (CHANGES.contains(self.kind_at(i + 1))
                     || matches!(self.kind_at(i - 1), K::Plus2 | K::Minus2)
                     || self.kind_at(i - 1) == K::Amp
-                        && matches!(self.kind_at(i - 2), K::LParen | K::Comma))
+                        && (matches!(self.kind_at(i - 2), K::LParen | K::Comma)
+                            || self.nl_at(i - 1)))
         });
         if changed || self.kind_at(body) != K::LBrace {
             return None;
