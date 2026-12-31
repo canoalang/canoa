@@ -100,10 +100,13 @@ pub struct Workspace {
     project_file: ProjectFile,
     /// The build unit. For a backend, its target and its `main` stand for those of the root package.
     side: crate::place::Side,
+    /// The key `main` of the root package.
+    callers_main: Option<Box<str>>,
     /// The source texts as the files have them, when the workspace builds a unit.
     raw: std::collections::BTreeMap<Box<str>, Arc<str>>,
     raw_changed: bool,
     place_errors: Vec<(FileId, Diagnostic)>,
+    place_used: FxHashMap<FileId, std::collections::HashSet<Box<str>>>,
     project_errors: Vec<(FileId, Diagnostic)>,
     project_gen: u64,
     missing_folders: Vec<Box<str>>,
@@ -138,6 +141,8 @@ pub(crate) struct Unit {
     pub modules: FxHashMap<FileId, Box<str>>,
     /// `bad-module-name` and `same-module-name` on the files, and the errors of `canoa.json` on `ROOT`.
     pub diagnostics: Vec<(FileId, Diagnostic)>,
+    /// The names of each file that code of another program uses.
+    pub used: FxHashMap<FileId, std::collections::HashSet<Box<str>>>,
     /// The CN0001 of step 2: `build` then ends after the diagnostics of step 1 (section 16).
     pub resolve_panic: Option<Diagnostic>,
 }
@@ -161,6 +166,7 @@ impl Workspace {
             self.set_placed(file, &path, text);
         }
         self.place_errors.clear();
+        self.place_used.clear();
         self.project_changed = true;
         self.changed = true;
         let snapshot = self.snapshot();
@@ -204,7 +210,9 @@ impl Workspace {
             side: Default::default(),
             raw: Default::default(),
             raw_changed: false,
+            callers_main: None,
             place_errors: Vec::new(),
+            place_used: FxHashMap::default(),
             project_errors: Vec::new(),
             project_gen: 0,
             missing_folders: Vec::new(),
@@ -269,7 +277,12 @@ impl Workspace {
 
     /// Places the texts of the files for the build unit.
     fn place(&mut self) {
-        let (texts, errors) = crate::place::place_all(&self.project, &self.side, &self.raw);
+        let (texts, errors, used) = crate::place::place_all(
+            &self.project,
+            &self.side,
+            self.callers_main.as_deref(),
+            &self.raw,
+        );
         for (path, text) in texts {
             let file = self.id(&path);
             self.set_placed(file, &path, text);
@@ -277,6 +290,9 @@ impl Workspace {
         self.place_errors = errors
             .into_iter()
             .map(|(path, error)| (self.id(&path), error))
+            .collect();
+        self.place_used = (used.into_iter())
+            .map(|(path, names)| (self.id(&path), names))
             .collect();
     }
 
@@ -379,6 +395,8 @@ impl Workspace {
             let build_files = self.build_files.get(ROOT_PATH);
             self.project_file = read_project(&text, build_files.map_or(&[], |files| files));
             let backends = self.project_file.backends.clone();
+            let main = self.project_file.main.as_ref();
+            self.callers_main = main.map(|(path, _)| path.clone());
             if let crate::place::Side::Backend(name) = &self.side
                 && let Some(backend) = backends.iter().find(|backend| &backend.name == name)
             {
@@ -821,6 +839,7 @@ impl Workspace {
             files,
             modules,
             diagnostics,
+            used: self.place_used.clone(),
             resolve_panic,
         });
     }
@@ -919,6 +938,19 @@ fn native_path(from: &str, spec: &str, packages: &[Package]) -> Option<Option<St
 /// The path in `natives` of the file that an `extern fn` names with `path`, in any spelling (interop, section 3.11).
 pub(crate) fn find_native<'a>(natives: &'a Natives, path: &str) -> Option<&'a str> {
     canoa_base::find_extern_file(path, natives.keys().map(|path| &**path))
+}
+
+/// The file that an import names, when it is one of `files`.
+pub(crate) fn imported(
+    from: &str,
+    spec: &str,
+    packages: &[Package],
+    files: &FxHashMap<&str, FileId>,
+) -> Option<FileId> {
+    match package_import(from, spec, packages, files) {
+        ImportTarget::Module(file) => Some(file),
+        _ => None,
+    }
 }
 
 fn package_import(
@@ -1414,7 +1446,8 @@ mod tests {
             );
             let snapshot = workspace.snapshot();
             let file = snapshot.file("src/orders.cn").expect("a file");
-            assert!(snapshot.text(file).contains("return 2"), "{side:?}");
+            // Nothing that the backend runs calls it.
+            assert_eq!(snapshot.text(file).contains("return 2"), !entry, "{side:?}");
             let entry = snapshot.text(snapshot.file("src/api.cn").expect("a file"));
             assert!(!entry.contains("canoaExposeAll"));
         }

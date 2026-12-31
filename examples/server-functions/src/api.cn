@@ -3,8 +3,10 @@
 import { total, where } from "./orders"
 
 export async fn main() {
-  // A server function in a function. Its address is `main.receipt`, and it uses no local name of `main`.
-  const receipt = server async (order: int): string => `receipt-${order}`
+  // A server function in a function. Its address is `main.receipt`. It can use a `const` of `main`: `prefix` goes
+  // with the body. A value of one call of `main`, such as a parameter or a `let`, is a parameter of `receipt`.
+  const prefix = "receipt"
+  const receipt = server async (order: int): string => `${prefix}-${order}`
 
   print(`api runs in ${where()}`)
   print(`${await total([10, 20])}`)

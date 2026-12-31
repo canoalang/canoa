@@ -1,20 +1,19 @@
 // Server functions of the backend `api`, which is the `defaultBackend` of `canoa.json`.
 
 import { charge } from "./billing/charge"
+import { secret, tax } from "./keys"
 
-// Only the body of a server function uses these, so the other programs do not get them.
-const secret = "s3cret-key"
-
-fn tax(total: int): int {
-  return total.div(10)
-}
+// Only `total` uses it, so it is in the program of `api` alone. A program that changes it too is an error: each
+// program has its own memory.
+let calls = 0
 
 export server async fn total(prices: int[]): int {
+  calls += 1
   let sum = 0
   for (const price of prices) {
     sum += price
   }
-  print(`total signed with ${secret}`)
+  print(`total ${calls} signed with ${secret}`)
   return sum + tax(sum)
 }
 

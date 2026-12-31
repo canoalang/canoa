@@ -16,8 +16,8 @@ The transport is [`src/bus.cn`](src/bus.cn), a module of this project that has n
 of it. A real transport, such as `remo/rpc` of Remo, makes an HTTP route in `expose` and sends a request in `invoke`.
 
 `total`, `buy` and `charge` stand at the top of a module. `receipt` stands in `main` of [`src/api.cn`](src/api.cn), as
-the value of a `const`: `server async (order: int): string => ...`. It uses no local name of `main`, and its address is
-`main.receipt`.
+the value of a `const`: `server async (order: int): string => ...`. Its address is `main.receipt`. It uses the constant
+`prefix` of `main`, which goes with the body.
 
 ```
 $ canoa run --backend api
@@ -26,16 +26,27 @@ expose  api  shop/orders  buy
 expose  api  shop/api  main.receipt
 api runs in the backend api
 local   api  shop/orders  total
-total signed with s3cret-key
+total 1 signed with s3cret-key
 33
 local   api  shop/api  main.receipt
 receipt-7
 
 $ canoa run
-the client runs in another program
+client-title: the client runs in another program
 canoa: trap: invoke  api  shop/orders  total  at (this server): this transport has no network
 ```
 
-After `canoa build`, `canoa build --backend api` and `canoa build --backend billing`, the text `s3cret-key` is in
-`out/api` only: the constant `secret` and the function `tax` are used by the bodies alone, so they leave the other
-programs with them.
+## What each program holds
+
+A server function uses the variables, the functions and the imports around it. The programs share the source and never
+the memory, and each one holds only what it uses. Look for these after `canoa build`, `canoa build --backend api` and
+`canoa build --backend billing`:
+
+| In the source | `out/client` | `out/api` | `out/billing` |
+| --- | --- | --- | --- |
+| `s3cret-key`, exported by [`src/keys.cn`](src/keys.cn) | no | yes | no |
+| `calls`, a `let` that only `total` uses | no | yes | no |
+| `client-title`, a constant of [`src/main.cn`](src/main.cn) | yes | no | no |
+
+When `main` of the client reads `calls` too, every build stops: each program has its own copy, so the client would never
+see the count of the backend. Pass the value as a parameter or as a result.

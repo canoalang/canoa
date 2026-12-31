@@ -56,7 +56,7 @@ pub(crate) fn step1(file: FileId, text: &str) -> (Parse, FileHir) {
     };
     match catch(1, || lower_hir(file, text, &parse)) {
         Ok(mut hir) => {
-            let (_, errors) = crate::inline::inlines(text, &parse);
+            let errors = crate::inline::inlines(text, &parse).errors;
             hir.diagnostics
                 .extend(errors.iter().map(crate::place::PlaceError::diagnostic));
             (parse, hir)

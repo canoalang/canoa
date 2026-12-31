@@ -507,6 +507,12 @@ impl Snapshot {
         built.diagnostics.retain(|(file, diagnostic)| {
             !matches!(diagnostic.code.0, 3102 | 9007) || self.package_index(*file) == Some(0)
         });
+        // The user of a name can stand in another program (proposal B-06, section 4.3).
+        built.diagnostics.retain(|(file, diagnostic)| {
+            let name = || diagnostic.message.split('`').nth(1).unwrap_or_default();
+            !matches!(diagnostic.code.0, 9002 | 9005 | 9006)
+                || !(self.unit.used.get(file)).is_some_and(|names| names.contains(name()))
+        });
         // Syntax diagnostics are cached without a file id. Bind their edits and labels
         // when publishing the build, without changing the cached parse.
         for (file, diagnostic) in &mut built.diagnostics {

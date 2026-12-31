@@ -11,7 +11,7 @@
 1. **Add the modifier `server` to a function.** The language learns one fact: this function lives on that backend. It learns nothing about HTTP, routes or JSON.
 2. **Declare the backends once, in `canoa.json`.** A backend has a name, a target, an output folder, the folders that it includes, and the key `transport`, which names the module that carries its calls.
 3. **The module of `transport` is ordinary Canoa with functions of agreed names.** `expose` gets each function of the backend when the backend starts. `invoke` stands for the call in every other build. `local`, which a module can leave out, stands for the call inside the backend. Remo writes them over its typed endpoint.
-4. **The compiler does one thing.** On the backend of a function it keeps the body and gives the function to `expose`. In every other build it drops the body and writes `invoke` in the place of the call.
+4. **The compiler does one thing.** On the backend of a function it keeps the body and gives the function to `expose`. In every other build it drops the body and writes `invoke` in the place of the call. Each program then holds only what it uses ([section 4.3](#43-what-each-program-holds)).
 5. **Choose the backend by the most specific rule:** the name in `server(billing) fn`, then a pattern of `include`, then the default backend.
 6. **A call fails with a `Result`.** The type that `invoke` returns decides it, so it is a choice of the module and not a rule of the language. Remo returns `Result<T, ServerError>`, and the caller writes `try await f(x)`.
 
@@ -188,7 +188,7 @@ For `buy` of section 2.2, in the words of the source language. `at` is the recor
 - **The type of the input** is the record type of the parameters. The compiler takes it from the signature and gives it to the three functions as the type argument; it is not inferred from the arguments of a call. The other type arguments come from the declared result type. No type is passed as a value.
 - **`expose` runs in the start function** of the backend (`cn_main`, MOD3), before `main`, once for each `server fn` of the backend: in the order of the module paths, and inside a module in the order of the file. No code runs at import (MOD8), so this is the place. `expose` returns nothing and is not `async`.
 - **`local` is the choice of the module.** With it, a call inside the backend follows the same rules as a call from outside, and only the network is left out. `local` counts when the module exports it for the target of the backend. Otherwise the call is the direct call that the user wrote.
-- **The body does not reach the callers.** A build unit that is not the home of a `server fn` drops its body, and then the imports and the private declarations of that module that only such bodies use. An initializer runs at the first use (VAL8), so a dropped declaration has no effect. A text in the body is not in the bundle of the page. An `export` declaration of another module stays in every build, used or not: section 4.
+- **The body does not reach the callers.** A build unit that is not the home of a `server fn` drops its body, and then everything that only such bodies use, in every module: [section 4.3](#43-what-each-program-holds). An initializer runs at the first use (VAL8), so a dropped declaration has no effect. A text in the body is not in the bundle of the page.
 - **A test program** (MOD4) is built for a target, not for a backend. It keeps the bodies of all the backends of its target and calls them as a backend calls its own. It does not call `expose`. A `server fn` of a backend on another target goes through `invoke`.
 - **Each build unit is one program** with one meaning (G1). The split changes where a body runs, never what it computes.
 
@@ -217,9 +217,9 @@ These rules hold for every module of `transport`, because they follow from the t
 | It has no `&` parameter. | The input is a record, and a record holds values. | `server function with a reference parameter` |
 | `server` and `extern` do not combine. | An `extern fn` has no body to move. | `server extern function` |
 
-**The body belongs to its backend.** The compiler checks the body for the target of its backend only, as it checks a branch of `#if`. So the body can call code that exists on that target alone. The signature is checked in every build unit. A module that only such bodies import, with `export` declarations for them, is still a module of every build unit: it compiles on every target, or its content stands under a condition, as server code of Remo stands under `#if (rust)` today. A secret belongs in the environment of the backend, not in the text of such a module.
+**The body belongs to its backend.** The compiler checks the body for the target of its backend only, as it checks a branch of `#if`. So the body can call code that exists on that target alone. The signature is checked in every build unit. What only such bodies use leaves the other programs too ([section 4.3](#43-what-each-program-holds)). A secret belongs in the environment of the backend, and not in the text of a module.
 
-**Module state.** Each build unit has its own copy of the state of a module, as today. A body uses the copy of its backend: a pool of database connections at the top of a module is right. Nothing is shared between a page and a backend, or between two backends.
+**Module state.** Each build unit has its own copy of the state of a module, as today. A body uses the copy of its backend: a pool of database connections at the top of a module is right. Nothing is shared between a page and a backend, or between two backends, and a `let` that two of them use directly is an error ([section 4.3](#43-what-each-program-holds)).
 
 **A condition on the backend.** Two backends on one target compile the same modules, so code of `billing` that stands outside of a `server fn` needs a condition. `#if` has the target, the platform and `debug` today (SYN13). It gets two forms, with the spelling of the modifier:
 
@@ -244,12 +244,16 @@ In a test program both conditions are true for every backend of its target, so t
 
 ### 4.1 A server function in a function
 
-A function that one screen uses can stand where the screen uses it. The owner chose this form, and that it captures nothing, on 2026-12-31.
+A function that one screen uses can stand where the screen uses it. The owner chose this form on 2026-12-31. The first rule was that it uses no local name. The owner then asked for access to the variables around it, with nothing shared between the programs.
 
 <!-- sample: proposed -->
 ```canoa-proposed
 export fn todoForm(user: string): Html {
+  const limit = 100
   const save = server(billing) async (title: string, user: string): Result<int, ServerError> => {
+    if (store.length >= limit) {
+      return .Err(failure(409, "The list is full."))
+    }
     store.push(`${title} by ${user}`)
     return .Ok(store.length)
   }
@@ -261,7 +265,9 @@ It is the value of a `const`, a lambda with the word `server` before its `async`
 
 | Rule | Why | Diagnostic (name only) |
 | --- | --- | --- |
-| The body uses no local name of the function around it: no parameter, no `const` or `let`, no `self` and no type parameter. | The body runs in another program. What crosses the network is what the parameters say. | `server function captures a local` |
+| The body can use a `const` of the function around it. The `const` goes with the body: section 4.3 says when it moves and when both programs have it. | A `const` never changes (VAL2), so a copy is the same value. | |
+| A value that exists only in the call around it is a parameter of the server function: a parameter, a `let`, the variable of a loop or of an arm of a `match`, `self`, a type parameter, and a `const` that is made from one of these. | The body runs in another program, which has no such call. What crosses the network is what the parameters say. | `server function captures a local` |
+| A `const` that both programs use has an initializer that gives each the same value: no call, no `new`, no `await`. | `const id = randomId()` would be one value on the page and another one on the backend. | `server function captures a local` |
 | It gives its result type. | The other program needs the type, and nothing around the lambda gives it. | `server function without a result` |
 | A `const` in a function gives it its name. The address is the names around it: `todoForm.save`, or `Box.todoForm.save` in an `impl`. | A route needs a name that a person can read in a log. | `server function without a name` |
 | Two of one module do not have the same address. | The transport could not tell them apart. | `server functions with one address` |
@@ -269,9 +275,49 @@ It is the value of a `const`, a lambda with the word `server` before its `async`
 
 The body can use every declaration and every import of the module, as a body at the top does. The address holds the name of the function around it: when that function gets another name, the route gets another name, as with the name of a `server fn`.
 
+In the example, `limit` is only in the program of `billing`, because only the body uses it. `user` is a parameter: it is another value in each call of `todoForm`.
+
 ### 4.2 The rest
 
 Everything else is a rule of the module of `transport`, and the type check of section 3.2 enforces it: which types can cross, what a failure is, what a caller must send.
+
+### 4.3 What each program holds
+
+A server function uses the variables, the functions, the types and the imports around it as any function does. The programs share the source and never the memory. The owner gave the rule on 2026-12-31: what only the server uses is not in the browser, and what only the browser uses is not on the server.
+
+| Program | It holds |
+| --- | --- |
+| A backend | What its `main`, the bodies of its server functions and the `public` declarations use, in every module. |
+| The callers: the page, a native application | The same from their `main` and the `public` declarations. An `export` that no Canoa code uses stays too, because a host in another language can call it. What only a backend or only a test uses does not stay. |
+
+- **The unit is the declaration**, and not the module. One module can hold the query for the backend and the type of its rows for both. An import loses the names that the program does not use.
+- **What both use, both have.** Each program has its own copy: a constant, a type, a function that formats a price. The initializer of a `const` runs in each program that uses it.
+- **A `let` is state, and two programs cannot share it.** When code of one program and code of another one use the same `let` at the top of a module, the build stops: each would change its own copy, and neither would see the change of the other. Pass the value as a parameter, or declare one for each. The check reads the direct uses. A function that both programs hold can keep a `let`, such as a cache: each program has its own, as with any module.
+- **`public` stays in every program.** It is the API for native code (MOD2), and the compiler does not see its callers.
+- **Native text** (`rust` and `ts` blocks) at the top of a module goes with the `extern` declarations of that module. In a module with none it goes with any declaration. In a module whose native text a program holds, a declaration that no program uses stays: it can say what the native text needs, as the function `crates` of Remo does, which nothing calls.
+- **A test** belongs to the test program, which holds everything.
+
+<!-- sample: proposed -->
+```canoa-proposed
+import { pool } from "./database"        // only in the backend
+import { icon } from "./icons"           // only in the page
+
+const key = "k-1"                        // only in the backend
+export type Todo = { id: int, title: string }   // in both
+
+let requests = 0                         // only in the backend: the page does not use it
+
+export server async fn find(id: int): Result<Todo, ServerError> {
+  requests += 1
+  return await pool().find(key, id)
+}
+
+export fn row(todo: Todo): Html {
+  return li(icon("todo"), text(todo.title))
+}
+```
+
+A page that shows `requests` would be an error here. `find` can return it instead.
 
 ## 5. What Remo does with it
 
@@ -438,6 +484,7 @@ The owner said:
 | How a call fails in Remo | A `Result`, called with `try await` (section 6). |
 | The error type | Every HTTP error, and room for another kind of RPC, such as a WebSocket (section 6). |
 | A call inside one backend | Everything that works over HTTP works the same (section 6, `local`). |
+| The variables around a server function (2026-12-31) | The body can use them. No program shares one with another, and a program does not hold what only another one uses (section 4.3). |
 | The names | Perhaps other names, for some of them. |
 
 The note recommended the rest, and the owner accepted it for the proposal:
@@ -463,7 +510,7 @@ Still open: nothing that the owner must decide before a schedule. The costs of s
 
 - **The language**, on the four targets, with a module of `transport` that needs no network. A build without the body is another program, so the test has two: in the calling program `invoke` prints its first argument and the JSON text of the input; in the home program `expose` prints its first argument and calls the function with an input that it reads from the same text. The lines of the two programs must agree, on every pair of targets.
 - Error cases for each row of sections 3.2 and 4, one module with `local` and one without, and a library that declares a backend, checked alone and in a root that provides it and in one that does not.
-- A check that a build without the body holds no text of it: a unique string in a `server fn` is absent from the output for the browser.
+- A check that a build without the body holds no text of it: a unique string in a `server fn`, and one in a module that only its body uses, are absent from the output for the browser. The other way round, a unique string of the page is absent from the output for the backend.
 - **Remo:** one page, two backends and a caller on each target that Remo has then, with the contract test of `examples/` as the model; the same `abort` seen from the page and from the same backend; the same calls over two transports.
 - Graduation: the CRM (`canoa-specs/canoa-crm`) ported to server functions, with fewer lines than with the typed endpoint and the same tests green. The line counts are to measure.
 
@@ -478,7 +525,7 @@ canoa build                  # the programs of `targets`: no body of a server fu
 canoa build --backend api    # the backend `api`: its target, its `main`, its `out`
 ```
 
-`check`, `run` and `watch` take `--backend` too. A watch of a backend whose name leaves `canoa.json` reports an error and writes nothing. For a unit, a pass reads the text of each module before the compiler does (`crates/canoa_project/src/place.rs`). It keeps or drops the body of each `server fn`, drops the imports and the private declarations that only dropped bodies use, and writes the calls of `expose`, `invoke` and `local` after the last line of the module. No line of the source moves, so a diagnostic names the line of the source. A module with an error of syntax is not changed: the compiler reports the error first. A server function in a function (section 4.1) first moves to the end of the module, with a name that the pass gives it (`crates/canoa_project/src/inline.rs`), and then the pass goes on as for any other. The parser reads `server` and `server(name)` before a function, before a lambda and in a condition, so the formatter keeps them. The editor, `canoa fmt`, `canoa fix` and `canoa test` choose no unit: there every body stays and every call is direct.
+`check`, `run` and `watch` take `--backend` too. A watch of a backend whose name leaves `canoa.json` reports an error and writes nothing. For a unit, a pass reads the text of each module before the compiler does (`crates/canoa_project/src/place.rs`). It keeps or drops the body of each `server fn`, drops what the unit does not hold by section 4.3, and writes the calls of `expose`, `invoke` and `local` after the last line of the module. No line of the source moves, so a diagnostic names the line of the source. A module with an error of syntax is not changed: the compiler reports the error first. A server function in a function (section 4.1) first moves to the end of the module, with a name that the pass gives it (`crates/canoa_project/src/inline.rs`), and then the pass goes on as for any other. The `const` declarations that it uses go into its body. What a unit holds comes from a graph of the declarations of all modules, one for each program, because a condition on the backend gives a module another text in each (`crates/canoa_project/src/reach.rs`). The parser reads `server` and `server(name)` before a function, before a lambda and in a condition, so the formatter keeps them. The editor, `canoa fmt`, `canoa fix` and `canoa test` choose no unit: there every body stays and every call is direct.
 
 **What is there.** The modifier, with and without a name, before a `fn` and before a lambda in a `const` of a function. `backends` and `defaultBackend` in the root `canoa.json`, with `target`, `transport`, `main`, `out`, `include`, `options` and the keys of the target. The choice of the backend by name, by `include` and by `defaultBackend`. The three functions of the transport, with `local` optional. `#if (server)` and `#if (server(name))`, with `#else`. The value `at`, whose `module` is the name of the package, `/`, and the path of the module.
 
@@ -499,15 +546,17 @@ canoa build --backend api    # the backend `api`: its target, its `main`, its `o
 | A library declares its backends (section 2.3) | A `server(name) fn` of a library works when the root has the backend `name`. The key `backends` of a dependency is read and not compared with the root. |
 | One command builds every unit | Each unit is one command. |
 | The names that the pass writes | They start with `canoa`, as in `canoaInvoke0`, `canoaBody_buy` and `canoaFn0`. A module with a server function cannot declare such a name. |
-| A caller gets nothing that only bodies use (section 4) | The pass decides by name. A private declaration stays in the build of the callers when its name is also another name there, such as a local `const secret` or a field `secret`. The build then warns that the declaration is never used. TypeScript drops it; Rust and Kotlin keep it in the output. |
+| A program holds only what it uses (section 4.3) | The graph reads names and not types. A word counts as a use unless the syntax says that it is another name, such as a field or a local variable. Native text can keep a declaration by a word in a comment. So a declaration can stay by mistake. One that left by mistake would be an unknown name, which is an error and not a silent change. An `impl` stays or leaves with its type, with all its methods. |
+| Two programs cannot share a `let` (section 4.3) | An error of a build, with the code `server-function-form`. The editor and `canoa test` do not say it. |
+| A warning about a name that nothing uses | A build does not give it for a name that code of another program uses. |
 | A parameter of a server function | A name with a type, with or without a default value. A pattern and a rest parameter are errors. |
 | The result of a server function | A value. A function with no result is an error. |
 | A `server fn` inside `#if (rust) { }` | An error. The function stands at the top of the module. |
 | `#if (server)` in an `#else #if` chain, and `#if (!server)` | Errors in a build. Put one `#if` inside the other, and use `#else`. |
 | A diagnostic shows the line of the source | The line number is right. The text of the line is the one after the pass: a dropped import shows as spaces, and a body in its backend shows the name `canoaBody_…`. An error in the signature of a server function is reported a second time, at a line after the end of the module. When a file with a server function in a function has an error, `check`, `build`, `run` and `watch` report the errors of the sources, so the lines are right; a warning in such a body still names a line after the end of the module. |
 | `#if (server)` in a project with no `backends` | Accepted. A build drops the branch. |
-| The callers have a Swift target | The entry module of a backend is a module of every unit, so its `main` and the `main` of the app share one Swift name, which is an error. Put the `main` of the backend inside `#if (rust)` or the condition of its target. |
-| A type error in a body | `canoa check` reads the callers, where the bodies are not. `canoa check --backend <name>` reads them. |
+| The callers have a Swift target | The `main` of a backend is not in the program of the callers, so the two `main` functions do not meet. |
+| A type error in a body, or in what only a backend uses | `canoa check` reads the callers, where this code is not. `canoa check --backend <name>` reads it. |
 | The editor reports the errors of this note | Only a build does. |
 | `canoa watch --backend` | Tried by hand, with edits of bodies, of the transport and of `canoa.json`. No test of the suite runs a watch with a backend. |
 | `local` in Remo (section 5) | `remo/rpc` has no `local`: a call inside the backend is a plain call, so an `abort` in it ends the handler that called. |

@@ -333,15 +333,25 @@ fn a_build_has_one_unit_of_the_server_functions() {
         ),
         (
             "src/m.cn",
-            "const secret = \"s3cret\"\nexport server async fn f(a: int): string {\n  return secret\n}\n#if (server) {\n  export fn side(): string {\n    return \"0n-server\"\n  }\n} #else {\n  export fn side(): string {\n    return \"0n-client\"\n  }\n}\n",
+            "import { note, query } from \"./db\"\n\nconst secret = \"s3cret\"\nexport server async fn f(a: int): string {\n  return `${secret} ${query()}`\n}\n#if (server) {\n  export fn side(): string {\n    return `0n-server ${note}`\n  }\n} #else {\n  export fn side(): string {\n    return \"0n-client\"\n  }\n}\n",
+        ),
+        (
+            // Only the backend uses `query`, and only a test uses `reset`.
+            "src/db.cn",
+            "export const note = \"0n-db-note\"\nconst key = \"0n-db\"\nexport fn query(): string {\n  return key\n}\nexport fn reset(): string {\n  return `${key} reset`\n}\ntest \"reset\" {\n  assert(reset() != \"\")\n}\n",
+        ),
+        (
+            // The native text can name `size`, so the callers keep it, and nothing says that it is not used.
+            "src/page.cn",
+            "export const title = \"0n-page\"\nexport extern fn width(): int { ts`/* size */ 4` }\nfn size(): int {\n  return 3\n}\nexport server async fn area(): int {\n  return size()\n}\n",
         ),
         (
             "src/main.cn",
-            "import { f, side } from \"./m\"\n\nexport async fn main() {\n  print(side())\n  print(await f(1))\n}\n",
+            "import { f, side } from \"./m\"\nimport { title } from \"./page\"\n\nexport async fn main() {\n  print(title)\n  print(side())\n  print(await f(1))\n}\n",
         ),
         (
             "src/api.cn",
-            "import { side } from \"./m\"\n\nexport fn main() {\n  print(side())\n}\n",
+            "import { side } from \"./m\"\n\nexport fn main() {\n  print(\"0n-api-main\")\n  print(side())\n}\n",
         ),
     ];
     let dir = project("server-functions", &files);
@@ -358,22 +368,57 @@ fn a_build_has_one_unit_of_the_server_functions() {
         "{client}"
     );
     assert!(!client.contains("s3cret"), "{client}");
+    // Each program holds what it uses and nothing of the other one, in all of its files.
+    let all = |folder: &str| {
+        let names = ["m", "db", "page", "main", "api"];
+        let files = names.map(|name| dir.join(format!("{folder}/src/{name}.cn.ts")));
+        let texts = files
+            .iter()
+            .filter(|path| path.exists())
+            .map(|path| text(path));
+        texts.collect::<String>()
+    };
+    let client = all("client");
+    assert!(client.contains("0n-page"), "{client}");
+    for word in ["0n-db", "0n-api-main", "query"] {
+        assert!(!client.contains(word), "{word} in {client}");
+    }
+    assert!(!out.stderr.contains("warning["), "{}", out.stderr);
 
     let out = canoa(&dir, &["build", "--backend", "api"]);
     assert_eq!(out.status, Some(0), "{}", out.stderr);
     let api = text(&dir.join("api/src/m.cn.ts"));
     assert!(api.contains("0n-server") && api.contains("s3cret"), "{api}");
     assert!(!text(&dir.join("client/src/m.cn.ts")).contains("s3cret"));
+    let api = all("api");
+    assert!(
+        api.contains("0n-db") && api.contains("0n-api-main"),
+        "{api}"
+    );
+    assert!(!api.contains("0n-page"), "{api}");
+    assert!(!out.stderr.contains("warning["), "{}", out.stderr);
+
+    // Two programs cannot share a variable: every build says so.
+    let shared = "import { f, side } from \"./m\"\n\nlet count = 0\n\nserver async fn next(): int {\n  count += 1\n  return count\n}\n\nexport async fn main() {\n  print(side())\n  print(await f(1))\n  print(`${count} ${await next()}`)\n}\n";
+    project("server-functions", &[("src/main.cn", shared)]);
+    for command in [&["check"][..], &["check", "--backend", "api"]] {
+        let out = canoa(&dir, command);
+        assert_eq!(out.status, Some(2), "{command:?} {}", out.stderr);
+        assert_eq!(out.stderr.matches("CN5113").count(), 1, "{}", out.stderr);
+        assert!(out.stderr.contains("src/main.cn:3:1"), "{}", out.stderr);
+        assert!(out.stderr.contains("its own copy"), "{}", out.stderr);
+    }
+    project("server-functions", &files);
 }
 
 #[test]
-fn an_inline_server_function_leaves_the_client_and_captures_nothing() {
-    let main = |body: &str| {
+fn an_inline_server_function_takes_its_constants_with_it() {
+    let main = |user: &str, body: &str| {
         format!(
-            "const secret = \"s3cret\"\n\nexport async fn main() {{\n  const user = 7\n  const save = server async (id: int): string => {{\n    {body}\n  }}\n  print(await save(user))\n}}\n"
+            "const secret = \"s3cret\"\n\nexport async fn main() {{\n  {user}\n  const note = \"0nly-server\"\n  const save = server async (id: int): string => {{\n    {body}\n  }}\n  print(await save(user))\n}}\n"
         )
     };
-    let good = main("return `${secret} ${id}`");
+    let good = main("const user = 7", "return `${secret} ${note} ${user} ${id}`");
     let files = [
         (
             "canoa.json",
@@ -399,23 +444,35 @@ fn an_inline_server_function_leaves_the_client_and_captures_nothing() {
     let client = text(&dir.join("client/src/main.cn.ts"));
     assert!(client.contains("\"main.save\""), "{client}");
     assert!(!client.contains("s3cret"), "{client}");
-    assert!(text(&dir.join("api/src/main.cn.ts")).contains("s3cret"));
+    // `note` moves with the body. Both programs use `user`, so both have it.
+    assert!(!client.contains("0nly-server"), "{client}");
+    assert!(client.contains("= 7"), "{client}");
+    let api = text(&dir.join("api/src/main.cn.ts"));
+    for word in ["s3cret", "0nly-server", "= 7"] {
+        assert!(api.contains(word), "{word} in {api}");
+    }
 
-    // Each unit, and the tests with no unit, report the capture. The line is one of the source.
+    // Each unit, and the tests with no unit, report a variable of the function around it. The line is one of the source.
     project(
         "server-inline",
-        &[("src/main.cn", &main("return `${user} ${id}`"))],
+        &[(
+            "src/main.cn",
+            &main("let user = 7", "return `${note} ${user} ${id}`"),
+        )],
     );
     for command in [&["check"][..], &["check", "--backend", "api"], &["test"]] {
         let out = canoa(&dir, command);
         assert_eq!(out.status, Some(2), "{command:?} {}", out.stderr);
         assert_eq!(out.stderr.matches("CN5113").count(), 1, "{}", out.stderr);
-        assert!(out.stderr.contains("src/main.cn:6:15"), "{}", out.stderr);
+        assert!(out.stderr.contains("src/main.cn:7:23"), "{}", out.stderr);
     }
-    project("server-inline", &[("src/main.cn", &main("return id"))]);
+    project(
+        "server-inline",
+        &[("src/main.cn", &main("const user = 7", "return id"))],
+    );
     let out = canoa(&dir, &["check", "--backend", "api"]);
     assert_eq!(out.status, Some(1), "{}", out.stderr);
-    assert!(out.stderr.contains("src/main.cn:6:12"), "{}", out.stderr);
+    assert!(out.stderr.contains("src/main.cn:7:12"), "{}", out.stderr);
     project("server-inline", &[("src/main.cn", &good)]);
 }
 

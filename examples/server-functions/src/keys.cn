@@ -1,0 +1,7 @@
+// Only bodies of the backend `api` use this module, so nothing of it is in the other programs.
+
+export const secret = "s3cret-key"
+
+export fn tax(total: int): int {
+  return total.div(10)
+}

@@ -1,6 +1,7 @@
 //! Server functions (proposal B-06): a `server fn` lives on one backend. This pass runs on the text
 //! of a module before the compiler reads it. For a build unit it keeps or drops the body of each
-//! `server fn` and writes the calls of the transport module (`expose`, `invoke`, `local`).
+//! `server fn` and writes the calls of the transport module (`expose`, `invoke`, `local`). It drops
+//! each declaration that the program has no use for and another one has (`reach.rs`).
 //!
 //! The pass never adds or removes a line before the end of the file, so a diagnostic of the compiler
 //! names the line of the source. What it adds stands after the last line.
@@ -9,6 +10,7 @@ use canoa_base::Span;
 use canoa_syntax::{FnDecl, NodeId, Parse, SyntaxKind as K, SyntaxRef, Tokens, View, lex, parse};
 
 use crate::inline::Lifted;
+use crate::reach::{Cut, Input, Program, Programs, Setup};
 
 /// One backend of `canoa.json`.
 #[derive(Clone, PartialEq, Debug)]
@@ -119,13 +121,25 @@ fn without_extension(path: &str) -> &str {
 /// The text of each file, by workspace path.
 pub(crate) type Texts = Vec<(Box<str>, std::sync::Arc<str>)>;
 
-/// Places every source file of a project for one side. `raw` holds the texts as the files have
-/// them, by workspace path. Gives the text of each file for the compiler, and the errors by path.
+/// The names of a module that code of another program uses. A build says of none that it is not used.
+pub(crate) type Used = Vec<(Box<str>, std::collections::HashSet<Box<str>>)>;
+
+/// Places every source file of a project for one side. `main` is the entry module of the callers.
+/// `raw` holds the texts as the files have them, by workspace path. Gives the text of each file for
+/// the compiler, and the errors by path.
 pub(crate) fn place_all(
     project: &crate::Project,
     side: &Side,
+    main: Option<&str>,
     raw: &std::collections::BTreeMap<Box<str>, std::sync::Arc<str>>,
-) -> (Texts, Vec<(Box<str>, canoa_base::Diagnostic)>) {
+) -> (Texts, Errors, Used) {
+    if project.backends.is_empty()
+        && *side == Side::Callers
+        && !raw.values().any(|text| concerns(text))
+    {
+        let texts = raw.iter().map(|(path, text)| (path.clone(), text.clone()));
+        return (texts.collect(), Vec::new(), Vec::new());
+    }
     let mut texts = Vec::new();
     let mut errors = Vec::new();
     let owner = |path: &str| {
@@ -238,15 +252,13 @@ pub(crate) fn place_all(
             }),
         _ => None,
     };
-    // The import of each transport differs by file: a module of the same package is a relative path.
-    let place = |path: &str, text: &str, exposes: Option<&[(String, String)]>| {
+    let mut files = Vec::new();
+    for (path, text) in raw {
         let Some(package) = owner(path) else {
-            return Placed {
-                text: text.into(),
-                errors: Vec::new(),
-                expose: None,
-            };
+            texts.push((path.clone(), text.clone()));
+            continue;
         };
+        // The import of each transport differs by file: a module of the same package is a relative path.
         let mut backends = backends.clone();
         for backend in &mut backends {
             if let Some((to, home)) = transport_path(&backend.transport)
@@ -255,73 +267,200 @@ pub(crate) fn place_all(
                 backend.transport = relative_import(path, &to);
             }
         }
-        let name = format!(
-            "{}/{}",
-            package.name,
-            crate::workspace::module_path(path, &package.source)
-        );
-        let placement = Placement {
-            backends: &backends,
-            default: project.default_backend.as_deref(),
-            unit,
-        };
-        rewrite(
+        let local = crate::workspace::module_path(path, &package.source);
+        files.push(File {
+            path,
             text,
-            &placement,
-            &Module {
-                path,
-                name: &name,
-                exposes,
-            },
-        )
-    };
-    let mut exposes: Vec<(String, String)> = Vec::new();
-    let mut push = |path: &str, text: &std::sync::Arc<str>, placed: Placed, texts: &mut Texts| {
-        if placed.errors.is_empty() {
-            let text = if placed.text == **text {
-                text.clone()
-            } else {
-                placed.text.into()
+            package: &package.name,
+            own: std::ptr::eq(package, &project.packages[0]),
+            name: format!("{}/{local}", package.name),
+            backends,
+        });
+    }
+    let default = project.default_backend.as_deref();
+    let prepared: Vec<Prepared> = (files.iter())
+        .map(|file| {
+            prepare(
+                file.text,
+                &file.placement(default, unit),
+                &file.module(None),
+            )
+        })
+        .collect();
+    let at = |path: &str| files.iter().position(|file| file.path == path);
+    let entry_at = |main: &str| crate::project::candidates(main).iter().find_map(|p| at(p));
+    let mut cuts: Vec<Cut> = files.iter().map(|_| Cut::default()).collect();
+    if !project.backends.is_empty() && !files.is_empty() {
+        let paths = (files.iter().enumerate())
+            .map(|(i, file)| (file.path, canoa_base::FileId(FIRST + i as u32)))
+            .collect();
+        let resolve = |from: &str, spec: &str| {
+            crate::workspace::imported(from, spec, &project.packages, &paths)
+                .and_then(|file| file.0.checked_sub(FIRST))
+                .map(|index| index as usize)
+        };
+        let setup = Setup {
+            resolve: &resolve,
+            main: main.map_or_else(
+                || entry_at(&format!("{}/main.cn", project.packages[0].source)),
+                entry_at,
+            ),
+            mains: (project.backends.iter())
+                .map(|b| entry_at(&b.main.as_ref()?.0))
+                .collect(),
+            transports: (project.backends.iter())
+                .map(|b| {
+                    let (path, _) = transport_path(&b.transport)?;
+                    at(&format!("{path}.cn")).or_else(|| at(&format!("{path}.canoa")))
+                })
+                .collect(),
+        };
+        let program = match side {
+            Side::Backend(name) => project.backends.iter().position(|b| &b.name == name),
+            _ => None,
+        };
+        let names = project.backends.iter().map(|b| Unit::Backend(&b.name));
+        let units: Vec<Unit> = std::iter::once(Unit::Caller).chain(names).collect();
+        let here = program.map_or(0, |backend| backend + 1);
+        // Only a condition makes a module another text in another program.
+        let others: Vec<Vec<Option<Prepared>>> = (units.iter().enumerate())
+            .map(|(i, &unit)| {
+                let differs = |f: &&File| i != here && f.text.contains("#if") && concerns(f.text);
+                let other =
+                    |f: &File| prepare(f.text, &f.placement(default, unit), &f.module(None));
+                (files.iter())
+                    .map(|file| Some(file).filter(differs).map(other))
+                    .collect()
+            })
+            .collect();
+        let inputs = others.iter().map(|others| {
+            (files.iter().zip(&prepared).zip(others))
+                .map(|((file, own), other)| {
+                    other.as_ref().unwrap_or(own).input(file.path, file.own)
+                })
+                .collect()
+        });
+        let graph = Programs::new(&setup, inputs.collect());
+        cuts = graph.cuts(program);
+        for shared in graph.shared() {
+            let place = |program: Program| match program {
+                Some(backend) => format!("the backend `{}`", project.backends[backend].name),
+                None => "the program of `targets`".to_string(),
             };
-            texts.push((Box::from(path), text));
-        } else {
-            // The file stays as it is: the lines of the errors are the lines of the source.
-            texts.push((Box::from(path), text.clone()));
-            errors.extend(
-                placed
-                    .errors
-                    .iter()
-                    .map(|e| (Box::from(path), e.diagnostic())),
+            let [(first, a), (second, b)] = &shared.users;
+            let message = format!(
+                "`{first}` uses the `let` `{}` in {}, and `{second}` uses it in {}. Each program has its own copy, so neither sees a change of the other. Pass the value as a parameter, or declare one `let` for each.",
+                shared.name,
+                place(*a),
+                place(*b),
             );
+            let span = prepared[shared.module].lifted.source(shared.span);
+            let error = PlaceError {
+                name: "server-shared-variable",
+                span,
+                message,
+            };
+            errors.push((files[shared.module].path.into(), error.diagnostic()));
         }
-    };
-    for (path, text) in raw {
-        if entry.as_deref() == Some(&**path) {
+    }
+    let mut exposes: Vec<(String, String)> = Vec::new();
+    let mut last = None;
+    for ((file, prepared), cut) in files.iter().zip(prepared).zip(&cuts) {
+        if entry.as_deref() == Some(file.path) {
+            last = Some((file, prepared, cut));
             continue;
         }
-        let placed = place(path, text, None);
-        if let (Some(function), Some(entry), Some(package)) = (&placed.expose, &entry, owner(path))
-        {
-            let import = if owner(entry).is_some_and(|home| home.name == package.name) {
-                relative_import(entry, without_extension(path))
+        let placed = finish(
+            file.text,
+            prepared,
+            cut,
+            &file.placement(default, unit),
+            &file.module(None),
+        );
+        if let (Some(function), Some(entry)) = (&placed.expose, entry.as_deref().and_then(at)) {
+            let import = if files[entry].package == file.package {
+                relative_import(files[entry].path, without_extension(file.path))
             } else {
-                format!(
-                    "{}/{}",
-                    package.name,
-                    crate::workspace::module_path(path, &package.source)
-                )
+                file.name.clone()
             };
             exposes.push((import, function.clone()));
         }
-        push(path, text, placed, &mut texts);
+        push(file, placed, &mut texts, &mut errors);
     }
-    if let Some(entry) = entry
-        && let Some((path, text)) = raw.get_key_value(entry.as_str())
-    {
-        let placed = place(path, text, Some(&exposes));
-        push(path, text, placed, &mut texts);
+    if let Some((file, prepared, cut)) = last {
+        let module = file.module(Some(&exposes));
+        let placed = finish(
+            file.text,
+            prepared,
+            cut,
+            &file.placement(default, unit),
+            &module,
+        );
+        push(file, placed, &mut texts, &mut errors);
     }
-    (texts, errors)
+    let used = files.iter().zip(cuts);
+    let used = used.map(|(file, cut)| (file.path.into(), cut.used));
+    (texts, errors, used.collect())
+}
+
+/// The number of the first file for `workspace::imported`: the numbers below are of the standard
+/// library.
+const FIRST: u32 = 1000;
+
+struct File<'a> {
+    path: &'a str,
+    text: &'a std::sync::Arc<str>,
+    package: &'a str,
+    own: bool,
+    /// The module as an import names it.
+    name: String,
+    backends: Vec<Backend>,
+}
+
+impl File<'_> {
+    fn placement<'b>(&'b self, default: Option<&'b str>, unit: Unit<'b>) -> Placement<'b> {
+        Placement {
+            backends: &self.backends,
+            default,
+            unit,
+        }
+    }
+
+    fn module<'b>(&'b self, exposes: Option<&'b [(String, String)]>) -> Module<'b> {
+        Module {
+            path: self.path,
+            name: &self.name,
+            exposes,
+        }
+    }
+}
+
+type Errors = Vec<(Box<str>, canoa_base::Diagnostic)>;
+
+fn push(file: &File, placed: Placed, texts: &mut Texts, errors: &mut Errors) {
+    // A file with an error stays as it is: the lines of the errors are the lines of the source.
+    let text = if !placed.errors.is_empty() || placed.text == **file.text {
+        file.text.clone()
+    } else {
+        placed.text.into()
+    };
+    texts.push((file.path.into(), text));
+    let found = placed.errors.iter();
+    errors.extend(found.map(|e| (file.path.into(), e.diagnostic())));
+}
+
+impl Prepared {
+    fn input<'a>(&'a self, path: &'a str, own: bool) -> Input<'a> {
+        Input {
+            path,
+            text: &self.blanked,
+            tree: self.tree.as_ref(),
+            functions: (self.functions.iter())
+                .filter_map(|f| Some((f.mark.fn_start, f.body, f.home?)))
+                .collect(),
+            own,
+        }
+    }
 }
 
 /// The name of the function that exposes the server functions of a module.
@@ -385,35 +524,25 @@ struct ServerFn {
     home: Option<usize>,
 }
 
-pub fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
-    let errors = Vec::new();
-    if !concerns(text) && module.exposes.is_none() {
-        return Placed {
-            text: text.into(),
-            errors,
-            expose: None,
-        };
-    }
-    // Step 1 reads the text of the source too, and it reports an inline function with an error.
-    let (inline, wrong) = crate::inline::inlines(text, &parse(text));
-    if !wrong.is_empty() {
-        return Placed {
-            text: text.into(),
-            errors,
-            expose: None,
-        };
-    }
-    let lifted = crate::inline::lift(text, &inline);
-    let mut placed = rewrite_lifted(text, &lifted, placement, module);
-    for error in &mut placed.errors {
-        error.span = lifted.source(error.span);
-    }
-    placed
+/// A module between the two halves of the pass. The first half reads it alone. `reach` then reads
+/// every module, and the second half writes the text for the compiler.
+struct Prepared {
+    lifted: Lifted,
+    /// The text with no mark of a server function and no condition of a backend.
+    blanked: String,
+    /// `None` for a module that stays as it is, because of an error in it.
+    tree: Option<Parse>,
+    functions: Vec<ServerFn>,
+    errors: Vec<PlaceError>,
 }
 
-fn rewrite_lifted(source: &str, lifted: &Lifted, placement: &Placement, module: &Module) -> Placed {
-    let text = lifted.text.as_str();
+fn prepare(text: &str, placement: &Placement, module: &Module) -> Prepared {
     let mut errors = Vec::new();
+    // Step 1 reads the text of the source too, and it reports an inline function with an error.
+    let inline = crate::inline::inlines(text, &parse(text));
+    let broken = !inline.errors.is_empty();
+    let lifted = crate::inline::lift(text, &inline);
+    let text = lifted.text.as_str();
     let (tokens, _) = lex(text);
     let mut out: Vec<u8> = text.as_bytes().to_vec();
     conditions(text, &tokens, placement, &mut out, &mut errors);
@@ -422,38 +551,64 @@ fn rewrite_lifted(source: &str, lifted: &Lifted, placement: &Placement, module: 
         blank(&mut out, mark.span);
     }
     let blanked = String::from_utf8(out).expect("blanking keeps the text UTF-8");
-    let tree = parse(&blanked);
-    if tree.has_errors() {
-        // The compiler reports the syntax on the text of the source. A pass on a broken tree could
-        // drop what stands after a body with no end.
-        return Placed {
-            text: source.into(),
-            errors,
-            expose: None,
-        };
-    }
+    // The compiler reports the syntax on the text of the source. A pass on a broken tree could drop
+    // what stands after a body with no end.
+    let tree = Some(parse(&blanked)).filter(|tree| !broken && !tree.has_errors());
     let mut functions = Vec::new();
     for mark in marks {
-        if let Some(function) = server_fn(&blanked, &tree, mark, placement, module, &mut errors) {
+        if let Some(tree) = &tree
+            && let Some(function) = server_fn(&blanked, tree, mark, placement, module, &mut errors)
+        {
             functions.push(function);
         }
     }
-    if placement.unit == Unit::Local {
+    for error in &mut errors {
+        error.span = lifted.source(error.span);
+    }
+    Prepared {
+        lifted,
+        blanked,
+        tree,
+        functions,
+        errors,
+    }
+}
+
+fn finish(
+    source: &str,
+    prepared: Prepared,
+    cut: &Cut,
+    placement: &Placement,
+    module: &Module,
+) -> Placed {
+    let Prepared {
+        lifted,
+        blanked,
+        tree,
+        functions,
+        mut errors,
+    } = prepared;
+    let Some(tree) = tree.filter(|_| placement.unit != Unit::Local) else {
         // The compiler reads the word itself: every body stays and every call is direct.
         return Placed {
             text: source.into(),
             errors,
             expose: None,
         };
-    }
+    };
     let mut out = blanked.clone().into_bytes();
     let mut inserts: Vec<(u32, String)> = Vec::new();
     let mut tail = String::new();
     let mut exposed = String::new();
     let mut imports: Vec<(usize, &'static str)> = Vec::new();
-    let mut dropped: Vec<Span> = Vec::new();
+    for &span in &cut.spans {
+        blank(&mut out, span);
+    }
     for function in &functions {
         let Some(home) = function.home else { continue };
+        if cut.functions.contains(&function.mark.fn_start) {
+            continue;
+        }
         let backend = &placement.backends[home];
         let at = at_record(backend, module.name, lifted.address(&function.name));
         let record_type = record_type(&function.fields);
@@ -472,7 +627,9 @@ fn rewrite_lifted(source: &str, lifted: &Lifted, placement: &Placement, module: 
             function.mark.visibility, function.name, function.params, function.result
         );
         if is_home {
-            let body_name = if backend.local {
+            // A call inside the backend goes through `local`. With no such call the body keeps its name.
+            let local = backend.local && !cut.uncalled.contains(&function.mark.fn_start);
+            let body_name = if local {
                 inserts.push((function.name_span.start, BODY_PREFIX.into()));
                 format!("{BODY_PREFIX}{}", function.name)
             } else {
@@ -482,7 +639,7 @@ fn rewrite_lifted(source: &str, lifted: &Lifted, placement: &Placement, module: 
                 "async (input: {record_type}) => await {body_name}({})",
                 call_args.join(", ")
             );
-            if backend.local {
+            if local {
                 use_import(&mut imports, home, "local");
                 tail.push_str(&format!(
                     "{head} {{\n  return await canoaLocal{home}({at}, {run}, {record})\n}}\n"
@@ -491,17 +648,12 @@ fn rewrite_lifted(source: &str, lifted: &Lifted, placement: &Placement, module: 
             use_import(&mut imports, home, "expose");
             exposed.push_str(&format!("  canoaExpose{home}({at}, {run})\n"));
         } else {
-            dropped.push(function.body);
             blank(&mut out, function.span);
             use_import(&mut imports, home, "invoke");
             tail.push_str(&format!(
                 "{head} {{\n  return await canoaInvoke{home}({at}, {record})\n}}\n"
             ));
         }
-    }
-    if !dropped.is_empty() {
-        let kept = String::from_utf8(out).expect("blanking keeps the text UTF-8");
-        out = prune(&blanked, kept, &dropped, &tail).into_bytes();
     }
     let mut expose = None;
     if !exposed.is_empty() {
@@ -1116,197 +1268,6 @@ fn entry(
     }
 }
 
-/// The names in a text that can stand for a declaration of a module.
-fn names(text: &str) -> Vec<&str> {
-    let (tokens, _) = lex(text);
-    let words = significant(&tokens);
-    (0..words.len())
-        // After a `.` stands a field or a method, which is no declaration of a module.
-        .filter(|&i| {
-            tokens.kind(words[i]) == K::Ident && (i == 0 || tokens.kind(words[i - 1]) != K::Dot)
-        })
-        .map(|i| token_text(text, &tokens, words[i]))
-        .collect()
-}
-
-/// Blanks the imports and the private declarations that only dropped bodies used. `source` is the
-/// module before a body was dropped, `kept` the module after it, `tail` what the pass adds.
-fn prune(source: &str, mut kept: String, dropped: &[Span], tail: &str) -> String {
-    let mut suspects: Vec<String> = Vec::new();
-    for span in dropped {
-        let body = &source[span.start as usize..span.end as usize];
-        suspects.extend(names(body).into_iter().map(str::to_string));
-    }
-    loop {
-        let tree = parse(&kept);
-        let used: Vec<&str> = names(&kept).into_iter().chain(names(tail)).collect();
-        let count = |name: &str| used.iter().filter(|&&n| n == name).count();
-        let mut cut: Option<(Span, Span)> = None;
-        // The items of the module, with those in an `#if` there.
-        let mut items = Vec::new();
-        let mut pending = vec![tree.tree.root()];
-        while let Some(id) = pending.pop() {
-            for child in children(&tree, id) {
-                match tree.tree.node(child).kind {
-                    K::IfDirective | K::DirectiveBody => pending.push(child),
-                    _ => items.push(child),
-                }
-            }
-        }
-        let words_of = |id: NodeId| -> Vec<u32> {
-            let node = tree.tree.node(id);
-            (node.token_start..node.token_end)
-                .filter(|&t| !is_trivia(tree.tokens.kind(t)))
-                .collect()
-        };
-        let text_at = |id: NodeId| {
-            let span = node_span(&tree, id);
-            &kept[span.start as usize..span.end as usize]
-        };
-        // The type of an `impl`, and the private types by name.
-        let impl_of = |id: NodeId| -> Option<&str> {
-            let words = words_of(id);
-            let at = words
-                .iter()
-                .position(|&t| tree.tokens.kind(t) == K::ImplKw)?;
-            words
-                .get(at + 1)
-                .map(|&t| token_text(&kept, &tree.tokens, t))
-        };
-        let private_type = |name: &str| {
-            items.iter().copied().find(|&id| {
-                let words = words_of(id);
-                matches!(tree.tree.node(id).kind, K::TypeDecl | K::EnumDecl)
-                    && !words
-                        .iter()
-                        .any(|&t| matches!(tree.tokens.kind(t), K::ExportKw | K::PublicKw))
-                    && words
-                        .iter()
-                        .any(|&t| token_text(&kept, &tree.tokens, t) == name)
-            })
-        };
-        'items: for &id in &items {
-            let node = tree.tree.node(id);
-            let span = node_span(&tree, id);
-            let item = &kept[span.start as usize..span.end as usize];
-            let words: Vec<u32> = (node.token_start..node.token_end)
-                .filter(|&t| !is_trivia(tree.tokens.kind(t)))
-                .collect();
-            let text_of = |t: u32| token_text(&kept, &tree.tokens, t);
-            match node.kind {
-                K::FnDecl | K::ConstDecl | K::LetDecl | K::TypeDecl | K::EnumDecl => {
-                    let private = !words
-                        .iter()
-                        .any(|&t| matches!(tree.tokens.kind(t), K::ExportKw | K::PublicKw));
-                    let name = words.iter().position(|&t| {
-                        matches!(
-                            tree.tokens.kind(t),
-                            K::FnKw | K::ConstKw | K::LetKw | K::EnumKw
-                        ) || text_of(t) == "type"
-                    });
-                    let Some(name) = name.and_then(|at| words.get(at + 1)).map(|&t| text_of(t))
-                    else {
-                        continue;
-                    };
-                    let inside = names(item).into_iter().filter(|&n| n == name).count();
-                    if private && suspects.iter().any(|s| s == name) && count(name) == inside {
-                        cut = Some((span, span));
-                        break 'items;
-                    }
-                }
-                K::ImplDecl => {
-                    // A private type that only dropped bodies use goes with its `impl` blocks.
-                    let Some(name) = impl_of(id) else { continue };
-                    let Some(decl) = private_type(name) else {
-                        continue;
-                    };
-                    let of = |text: &str| names(text).into_iter().filter(|&n| n == name).count();
-                    let own: usize = of(text_at(decl))
-                        + (items.iter())
-                            .filter(|&&other| {
-                                tree.tree.node(other).kind == K::ImplDecl
-                                    && impl_of(other) == Some(name)
-                            })
-                            .map(|&other| of(text_at(other)))
-                            .sum::<usize>();
-                    if suspects.iter().any(|s| s == name) && count(name) == own {
-                        cut = Some((span, span));
-                        break 'items;
-                    }
-                }
-                K::ImportDecl => {
-                    let specs: Vec<NodeId> = children(&tree, id)
-                        .into_iter()
-                        .filter(|&c| tree.tree.node(c).kind == K::ImportSpec)
-                        .collect();
-                    let local = |span: Span| -> Option<&str> {
-                        names(&kept[span.start as usize..span.end as usize])
-                            .last()
-                            .copied()
-                    };
-                    let unused = |name: &str| {
-                        suspects.iter().any(|s| s == name)
-                            && count(name) == names(item).into_iter().filter(|&n| n == name).count()
-                    };
-                    if specs.is_empty() {
-                        // `import * as name from "..."`
-                        let star = words.iter().any(|&t| tree.tokens.kind(t) == K::Star);
-                        let name = words
-                            .iter()
-                            .rev()
-                            .find(|&&t| tree.tokens.kind(t) == K::Ident)
-                            .map(|&t| text_of(t));
-                        if let (true, Some(name)) = (star, name)
-                            && unused(name)
-                        {
-                            cut = Some((span, span));
-                            break 'items;
-                        }
-                        continue;
-                    }
-                    let spans: Vec<Span> = specs.iter().map(|&s| node_span(&tree, s)).collect();
-                    let dead: Vec<bool> = spans
-                        .iter()
-                        .map(|&s| matches!(local(s), Some(name) if unused(name)))
-                        .collect();
-                    if dead.iter().all(|&d| d) {
-                        cut = Some((span, span));
-                        break 'items;
-                    }
-                    if let Some(at) = dead.iter().position(|&d| d) {
-                        // The spec and one comma: the one after it, or the one before the last spec.
-                        let spec = spans[at];
-                        let rest = &kept[spec.end as usize..span.end as usize];
-                        let comma = rest.find(',').filter(|&c| rest[..c].trim().is_empty());
-                        let whole = match comma {
-                            Some(c) => Span::new(spec.start, spec.end + c as u32 + 1),
-                            None => {
-                                let before = &kept[span.start as usize..spec.start as usize];
-                                let c = before.rfind(',').unwrap_or(before.len());
-                                Span::new(span.start + c as u32, spec.end)
-                            }
-                        };
-                        cut = Some((whole, spec));
-                        break 'items;
-                    }
-                }
-                _ => {}
-            }
-        }
-        let Some((span, named)) = cut else {
-            return kept;
-        };
-        suspects.extend(
-            names(&kept[named.start as usize..named.end as usize])
-                .into_iter()
-                .map(str::to_string),
-        );
-        let mut bytes = kept.into_bytes();
-        blank(&mut bytes, span);
-        kept = String::from_utf8(bytes).expect("blanking keeps the text UTF-8");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1328,6 +1289,35 @@ mod tests {
                 include: vec!["src/billing/**".into()],
             },
         ]
+    }
+
+    /// Both halves of the pass for a project with one module.
+    fn rewrite(text: &str, placement: &Placement, module: &Module) -> Placed {
+        let entry = module.exposes.map(|_| 0);
+        let program = match placement.unit {
+            Unit::Backend(name) => placement.backends.iter().position(|b| b.name == name),
+            _ => None,
+        };
+        let setup = Setup {
+            resolve: &|_, _| None,
+            main: None,
+            mains: placement.backends.iter().map(|_| entry).collect(),
+            transports: placement.backends.iter().map(|_| None).collect(),
+        };
+        let names = placement.backends.iter().map(|b| Unit::Backend(&b.name));
+        let units = std::iter::once(Unit::Caller).chain(names);
+        let all: Vec<Prepared> = units
+            .map(|unit| prepare(text, &Placement { unit, ..*placement }, module))
+            .collect();
+        let inputs = all.iter().map(|one| vec![one.input(module.path, true)]);
+        let cuts = Programs::new(&setup, inputs.collect()).cuts(program);
+        finish(
+            text,
+            prepare(text, placement, module),
+            &cuts[0],
+            placement,
+            module,
+        )
     }
 
     fn placed(text: &str, unit: Unit, path: &str) -> Placed {
@@ -1406,7 +1396,11 @@ mod tests {
 
     #[test]
     fn the_home_keeps_the_body_and_exposes_it() {
-        let out = placed(PAGE, Unit::Backend("api"), "src/page.cn");
+        // A server function that another one calls goes through `local`.
+        let text = format!(
+            "{PAGE}server async fn again(): Result<Receipt, ServerError> {{\n  return await buy([], \"\")\n}}\n"
+        );
+        let out = placed(&text, Unit::Backend("api"), "src/page.cn");
         assert!(out.errors.is_empty(), "{:?}", out.errors);
         assert!(out.text.contains("s3cret"));
         assert!(
@@ -1419,9 +1413,11 @@ mod tests {
                 .contains("export fn canoaExposeshop_spage() {\n  canoaExpose0(")
         );
         assert_eq!(out.expose.as_deref(), Some("canoaExposeshop_spage"));
-        // `charge` lives on `billing`.
-        assert!(out.text.contains("return await canoaInvoke1("));
-        assert!(!out.text.contains("receipt(order)"));
+        // `charge` lives on `billing`, and only the page calls it.
+        for gone in ["charge", "fn page", "start"] {
+            assert!(!out.text.contains(gone), "{gone} in {}", out.text);
+        }
+        assert!(out.text.contains("async fn again()"), "{}", out.text);
         assert!(!parse(&out.text).has_errors(), "{}", out.text);
     }
 
@@ -1445,7 +1441,7 @@ mod tests {
 
     #[test]
     fn conditions_keep_the_branch_of_the_unit() {
-        let text = "#if (server(billing)) {\n  let gateway = 1\n} #else {\n  let gateway = 2\n}\n#if (server) {\n  let pool = 3\n}\n";
+        let text = "#if (server(billing)) {\n  public const gateway = 1\n} #else {\n  public const gateway = 2\n}\n#if (server) {\n  public const pool = 3\n}\n";
         let billing = placed(text, Unit::Backend("billing"), "src/a.cn").text;
         assert!(
             billing.contains("gateway = 1")

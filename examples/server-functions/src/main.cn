@@ -2,7 +2,10 @@
 
 import { total, where } from "./orders"
 
+// Only the client uses it, so no backend has it.
+const title = "client-title"
+
 export async fn main() {
-  print(`the client runs in ${where()}`)
+  print(`${title}: the client runs in ${where()}`)
   print(`${await total([10, 20])}`)
 }
