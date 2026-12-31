@@ -107,3 +107,15 @@ build it.
 ## License
 
 MIT ([LICENSE-MIT](LICENSE-MIT)) or Apache License 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), at your option.
+
+### No warranty
+
+Canoa is provided "as is", without warranty of any kind. The authors and the contributors accept no liability for
+any claim, damage or loss that comes from the use of Canoa, of the code that it generates, or of anything distributed
+with it. You use it at your own risk. This paragraph is a summary: the terms that apply are the ones in the two
+license files.
+
+### Contribution
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in Canoa by you, as
+defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
