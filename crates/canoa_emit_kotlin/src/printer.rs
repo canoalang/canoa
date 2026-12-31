@@ -2075,7 +2075,7 @@ impl Printer<'_> {
         let entry = "cnMain";
         let func = self.func_of(ItemRef::Own(main.main));
         let args = if main.takes_args { "cnArgs()" } else { "" };
-        let call = format!("{}({args})", self.fn_name(func));
+        let call = format!("{}({args})", self.unhidden(self.fn_name(func)));
         let body = if main.returns_int {
             call
         } else {

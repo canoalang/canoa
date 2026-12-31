@@ -1,0 +1,12 @@
+// A member with the name `main` hides the function `main` of the module inside its type (kotlin.md, section 3.4).
+// The start function calls the one of the module.
+type Menu = { main: string, extra: int }
+impl Menu {
+  fn label(self): string { return `${self.main} ${self.extra}` }
+}
+
+export fn main() {
+  const menu: Menu = { main: "soup", extra: 2 }
+  print(menu.label())
+  print(menu)
+}
