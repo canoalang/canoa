@@ -605,6 +605,10 @@ impl Parser<'_> {
                 self.lambda(min);
                 return None;
             }
+            K::Ident if self.server_lambda_len(self.pos).is_some() => {
+                self.lambda(min);
+                return None;
+            }
             K::TsRegex => {
                 let m = self.open()?;
                 self.bump_plain();
@@ -1128,6 +1132,11 @@ impl Parser<'_> {
     fn lambda(&mut self, min: u8) {
         let Some(m) = self.open() else { return };
         let start = self.here().start;
+        // `server async (x: T): R => ...` has a result type: it is a function of its own (proposal B-06).
+        let server = self.server_lambda_len(self.pos);
+        for _ in 0..server.unwrap_or(0) {
+            self.bump();
+        }
         self.eat(K::AsyncKw);
         if self.at(K::LParen) {
             self.params(ParamsOf::Lambda);
@@ -1165,7 +1174,9 @@ impl Parser<'_> {
                 vec![(Span::new(paren_end, end), String::new())],
             )];
             let message = "A lambda takes its result type from its use. Remove `: T`.";
-            self.error_fix(LAMBDA_RESULT_TYPE, Span::new(colon, end), message, fixes);
+            if server.is_none() {
+                self.error_fix(LAMBDA_RESULT_TYPE, Span::new(colon, end), message, fixes);
+            }
         }
         self.expect(K::Arrow, OPERAND);
         let outer = self.result_type.take();

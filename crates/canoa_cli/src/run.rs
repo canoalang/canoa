@@ -78,6 +78,7 @@ fn prepare(
         .any(|(_, d)| d.severity == Severity::Error)
     {
         report.diagnostics.extend(checked.diagnostics);
+        crate::at_source(args, &mut workspace, report);
         return Ok(None);
     }
     let plan = match snapshot.scratch_plan(target, canoa_host::system_platform(), debug) {

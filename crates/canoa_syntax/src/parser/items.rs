@@ -294,18 +294,29 @@ impl Parser<'_> {
     /// `server` or `server(name)` before a function (proposal B-06): the number of its tokens.
     /// The word is a name everywhere else, so the words of a function follow it on the same line.
     fn server_mark_len(&self, i: usize) -> Option<usize> {
+        let len = self.server_word_len(i)?;
+        let follows = matches!(
+            self.kind_at(i + len),
+            K::FnKw | K::AsyncKw | K::ExternKw | K::ExportKw | K::PublicKw
+        );
+        (follows && !self.nl_at(i + len)).then_some(len)
+    }
+
+    /// `server` or `server(name)` before a lambda: `server async (x: T): R => ...`.
+    pub(super) fn server_lambda_len(&self, i: usize) -> Option<usize> {
+        let len = self.server_word_len(i)?;
+        let follows = self.kind_at(i + len) == K::AsyncKw && self.kind_at(i + len + 1) == K::LParen;
+        (follows && !self.nl_at(i + len)).then_some(len)
+    }
+
+    fn server_word_len(&self, i: usize) -> Option<usize> {
         if self.kind_at(i) != K::Ident || self.text_at(i) != "server" {
             return None;
         }
         let named = self.kind_at(i + 1) == K::LParen
             && self.kind_at(i + 2) == K::Ident
             && self.kind_at(i + 3) == K::RParen;
-        let len = if named { 4 } else { 1 };
-        let follows = matches!(
-            self.kind_at(i + len),
-            K::FnKw | K::AsyncKw | K::ExternKw | K::ExportKw | K::PublicKw
-        );
-        (follows && !self.nl_at(i + len)).then_some(len)
+        Some(if named { 4 } else { 1 })
     }
 
     /// A word of the row `ts-modifier` before an item (section 9.4).

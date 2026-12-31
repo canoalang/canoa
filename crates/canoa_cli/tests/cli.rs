@@ -367,6 +367,59 @@ fn a_build_has_one_unit_of_the_server_functions() {
 }
 
 #[test]
+fn an_inline_server_function_leaves_the_client_and_captures_nothing() {
+    let main = |body: &str| {
+        format!(
+            "const secret = \"s3cret\"\n\nexport async fn main() {{\n  const user = 7\n  const save = server async (id: int): string => {{\n    {body}\n  }}\n  print(await save(user))\n}}\n"
+        )
+    };
+    let good = main("return `${secret} ${id}`");
+    let files = [
+        (
+            "canoa.json",
+            r#"{ "name": "shop", "main": "main.cn", "targets": { "ts": { "platform": "node", "out": "client" } },
+  "backends": { "api": { "target": "ts", "platform": "node", "transport": "shop/bus", "main": "main.cn", "out": "api" } },
+  "defaultBackend": "api" }"#,
+        ),
+        (
+            "src/bus.cn",
+            "export type Place = { backend: string, module: string, name: string, options: Map<string, string> }\nexport fn expose<I, O>(at: Place, run: async (input: I) => O) {}\nexport async fn invoke<I, O>(at: Place, input: I): O {\n  return trap(\"no network\")\n}\n",
+        ),
+        ("src/main.cn", good.as_str()),
+    ];
+    let dir = project("server-inline", &files);
+    for command in [
+        &["fmt", "--check"][..],
+        &["build"],
+        &["build", "--backend", "api"],
+    ] {
+        let out = canoa(&dir, command);
+        assert_eq!(out.status, Some(0), "{command:?} {}", out.stderr);
+    }
+    let client = text(&dir.join("client/src/main.cn.ts"));
+    assert!(client.contains("\"main.save\""), "{client}");
+    assert!(!client.contains("s3cret"), "{client}");
+    assert!(text(&dir.join("api/src/main.cn.ts")).contains("s3cret"));
+
+    // Each unit, and the tests with no unit, report the capture. The line is one of the source.
+    project(
+        "server-inline",
+        &[("src/main.cn", &main("return `${user} ${id}`"))],
+    );
+    for command in [&["check"][..], &["check", "--backend", "api"], &["test"]] {
+        let out = canoa(&dir, command);
+        assert_eq!(out.status, Some(2), "{command:?} {}", out.stderr);
+        assert_eq!(out.stderr.matches("CN5113").count(), 1, "{}", out.stderr);
+        assert!(out.stderr.contains("src/main.cn:6:15"), "{}", out.stderr);
+    }
+    project("server-inline", &[("src/main.cn", &main("return id"))]);
+    let out = canoa(&dir, &["check", "--backend", "api"]);
+    assert_eq!(out.status, Some(1), "{}", out.stderr);
+    assert!(out.stderr.contains("src/main.cn:6:12"), "{}", out.stderr);
+    project("server-inline", &[("src/main.cn", &good)]);
+}
+
+#[test]
 fn build_writes_the_files_and_removes_only_its_own() {
     let project_file = |src: &str| {
         format!(

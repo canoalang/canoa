@@ -473,6 +473,83 @@ fn server_functions() {
 }
 
 #[test]
+fn server_lambdas() {
+    check(
+        "fn f() {\n  const a = server(api) async (x: int, y: T): R => { return g({ x, z: y }) }\n  const b = server async (): R => 1\n  const c = server(api)\n}",
+        expect![[r#"
+            Root
+              FnDecl
+                `fn` f
+                ParamList `(` `)`
+                Block
+                  `{`
+                  ConstDecl
+                    `const`
+                    BindPattern a
+                    `=`
+                    LambdaExpr
+                      server `(` api `)` `async`
+                      ParamList
+                        `(`
+                        Param
+                          BindPattern x
+                          `:`
+                          PathType int
+                        `,`
+                        Param
+                          BindPattern y
+                          `:`
+                          PathType T
+                        `)`
+                      `:`
+                      PathType R
+                      `=>`
+                      Block
+                        `{`
+                        ExprStmt
+                          ReturnExpr
+                            `return`
+                            CallExpr
+                              NameExpr g
+                              ArgList
+                                `(`
+                                RecordExpr
+                                  `{`
+                                  RecordField x
+                                  `,`
+                                  RecordField
+                                    z `:`
+                                    NameExpr y
+                                  `}`
+                                `)`
+                        `}`
+                  ConstDecl
+                    `const`
+                    BindPattern b
+                    `=`
+                    LambdaExpr
+                      server `async`
+                      ParamList `(` `)`
+                      `:`
+                      PathType R
+                      `=>`
+                      LiteralExpr `1`
+                  ConstDecl
+                    `const`
+                    BindPattern c
+                    `=`
+                    CallExpr
+                      NameExpr server
+                      ArgList
+                        `(`
+                        NameExpr api
+                        `)`
+                  `}`
+        "#]],
+    );
+}
+
+#[test]
 fn directives() {
     check(
         "#if (browser || !(swift && ios)) {\n  fn a() {}\n} #else {\n  #if (x) { const b = 1 }\n}\nfn f() {\n  #if (debug) { print(1) }\n}\n#if (a) {} #else #if (b) {} #else {}\n#if (a + 1) {}\nconst x = [#if (a) {}]",

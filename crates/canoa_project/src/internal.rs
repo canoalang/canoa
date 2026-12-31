@@ -55,7 +55,12 @@ pub(crate) fn step1(file: FileId, text: &str) -> (Parse, FileHir) {
         Err(panic) => return (error_parse(text), empty_hir(file, text, panic)),
     };
     match catch(1, || lower_hir(file, text, &parse)) {
-        Ok(hir) => (parse, hir),
+        Ok(mut hir) => {
+            let (_, errors) = crate::inline::inlines(text, &parse);
+            hir.diagnostics
+                .extend(errors.iter().map(crate::place::PlaceError::diagnostic));
+            (parse, hir)
+        }
         Err(panic) => (parse, empty_hir(file, text, panic)),
     }
 }

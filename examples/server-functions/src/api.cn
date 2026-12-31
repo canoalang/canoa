@@ -3,6 +3,10 @@
 import { total, where } from "./orders"
 
 export async fn main() {
+  // A server function in a function. Its address is `main.receipt`, and it uses no local name of `main`.
+  const receipt = server async (order: int): string => `receipt-${order}`
+
   print(`api runs in ${where()}`)
   print(`${await total([10, 20])}`)
+  print(await receipt(7))
 }

@@ -23,6 +23,7 @@ pub use scratch::{ScratchError, ScratchPlan};
 pub use test_protocol::*;
 pub use test_report::*;
 pub use testing::*;
+mod inline;
 mod packages;
 pub mod place;
 mod project;
@@ -35,6 +36,7 @@ pub use build::{BuildOptions, Built, FileResult, Files, Goal, Request};
 pub use copies::{
     CopyEntry, config_name, copies_human, copies_summary, copies_text, copy_counts, copy_entries,
 };
+pub use inline::has_lifted;
 pub use json::{
     CliMessage, CliTestTarget, CopyCounts, CopyEdit, CopyFix, CopySpan, InitTsConfig,
     diagnostics_json, init_config, init_has_package, init_tsconfig, native_diagnostic_json,
