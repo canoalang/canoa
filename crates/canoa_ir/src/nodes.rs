@@ -1288,6 +1288,10 @@ pub struct NativeDerives {
     pub rust_copy: bool,
     pub rust_partial_eq: bool,
     pub rust_eq_hash: bool,
+    /// The record is an `Rc` of its fields.
+    pub rust_shared: bool,
+    /// Each list field of the record is an `Rc` of the list.
+    pub rust_lists: bool,
     pub swift_equatable: bool,
     pub swift_hashable: bool,
 }

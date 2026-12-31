@@ -171,3 +171,36 @@ fn an_arm_returns_the_result_of_the_function() {
     has(&ts, "if ((s as Shape).kind === \"Circle\") {");
     assert!(!ts.contains("cn_l1"), "{ts}");
 }
+
+const COPIED: &str = "type Item = { name: string, tags: string[] }
+type State = { items: Item[], labels: string[] }
+type View = { labels: string[], first: Item }
+type Row = { tags: string[] }
+fn view(state: State, i: int): View { return { labels: state.labels, first: state.items[i] } }
+fn found(rows: Row[], n: int): Row? {
+  for (const row of rows) {
+    if (row.tags.length == n) {
+      return row
+    }
+  }
+  return null
+}
+export fn main() {
+  const state: State = { items: [{ name: `a`, tags: [`t`] }], labels: [`l`] }
+  for (const i of 0..<1) {
+    print(`${view(state, i)}`)
+  }
+  print(`${found([{ tags: [] }], 0)}`)
+}
+";
+
+#[test]
+fn rust_counts_only_the_records_that_repeated_code_copies() {
+    let rust = emit_source(COPIED, Target::Rust, true);
+    has(&rust, "struct Item(::std::rc::Rc<cn_fields_Item>);");
+    has(&rust, "labels: ::std::rc::Rc::clone(&state.labels)");
+    // One copy for the whole run is cheaper than a count for each row.
+    has(&rust, "struct Row {");
+    let plain = emit_source(COPIED, Target::Rust, false);
+    assert!(!plain.contains("cn_fields_"), "{plain}");
+}

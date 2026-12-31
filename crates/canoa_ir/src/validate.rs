@@ -421,6 +421,7 @@ pub fn validate(ir: &FileIr) {
                 "V7",
                 origin,
             );
+            require(!native.rust_shared && !native.rust_lists, "V7", origin);
             let mut names = FxHashSet::default();
             let mut raw_values = FxHashSet::default();
             for variant in variants {

@@ -628,6 +628,10 @@ pub struct NativeDerives {
     pub rust_copy: bool,
     pub rust_partial_eq: bool,
     pub rust_eq_hash: bool,
+    /// The record is an `Rc` of its fields (section 11.3, step 20).
+    pub rust_shared: bool,
+    /// Each list field of the record is an `Rc` of the list (section 11.3, step 20).
+    pub rust_lists: bool,
     pub swift_equatable: bool,
     pub swift_hashable: bool,
 }
@@ -1892,7 +1896,7 @@ On the path `Stringify` the printed text names no writer. So on TypeScript `lega
 | Row | `TypeDecl::native` | Items with `native` on this target |
 | --- | --- | --- |
 | TypeScript | none | none |
-| Rust | `rust_clone` on every declaration; `rust_copy` on a plain enum, and on a generic enum that is plain with `int` put for each type parameter (TGT3); `rust_partial_eq` on every `Equatable` type; `rust_eq_hash` on an enum without payload | every `Copy` item (`.clone()`) and every `Eq` item (`==` of `PartialEq`); every JSON item of a structural type or of a named type of another module, except the items of rule 5 (section 8.1, rule 3) |
+| Rust | `rust_clone` on every declaration; `rust_copy` on a plain enum, and on a generic enum that is plain with `int` put for each type parameter (TGT3); `rust_partial_eq` on every `Equatable` type; `rust_eq_hash` on an enum without payload; `rust_shared` and `rust_lists` by step 20 of section 11.3 | every `Copy` item (`.clone()`) and every `Eq` item (`==` of `PartialEq`); every JSON item of a structural type or of a named type of another module, except the items of rule 5 (section 8.1, rule 3) |
 | Swift | `swift_equatable` on an `Equatable` type with no `string` and no `float` or `f32` inside, at any depth; `swift_hashable` on an enum without payload | every `Copy` item (Swift copies a value); every `Eq` item of a type with `swift_equatable`, and of a structural type with no `string` and no float inside; every JSON item of a structural type or of a named type of another module, except the items of rule 5 (section 8.1, rule 3) |
 | Kotlin | none | none |
 
@@ -2889,6 +2893,11 @@ A unit test asserts that `caps(t).target == t` for each target, and that each fi
     - A part of an owned type leaves a value of the type without a copy, and does not go into a value of another such type: a result, an argument that the function keeps, an element, a capture. A local that holds such a part follows the same rules, and so does a binding of a pattern or of a loop.
     A type that stays owned can take the proof away from another type, so the rules repeat until nothing changes. The list of copies does not change (V8, VAL9): it is a list of the program, not of a target.
 19. **The last form of a labeled `match`**, on every target, after step 17, with ownership on (CD-ir-59). Where the statement after the block is the `return` of its result, each arm returns its value, and the temporary, the label and the jumps go away. The name of the subject goes away when the subject is a whole local of an enum type and neither of the two changes. On Rust and Swift the enum must also be plain.
+20. **Records that stand in an `Rc`**, on Rust, before step 17, with ownership on (CD-ir-60). A `Private` record with no type parameters, of the class shared heap or owned, with no function value inside, gets `rust_shared` when the program copies it and the file changes no part of a value of it. The marks stay as they are: a `copy` of such a record is one increment. The conditions are:
+    - No `Assign`, `&` argument or `&` loop goes through a field of the type, no item that is not `Private` reaches the type, the file has no native code, and no constant of the module makes a value of it.
+    - A copy reaches the type: a `copy` mark or a spread of a list, a map or a set with the type inside, or a `copy` of one value of the type or around it when the class is owned. A part that moves out of a record with `rust_shared` counts as such a copy.
+    - That copy can run many times. It stands in a loop, or in a function that a loop, a function value or another module calls, directly or through other functions. A body that ends with a `return` leaves its loop, so it runs one time for each call. A count costs one allocation for each new value, and a program that makes many values and copies one of them would lose.
+    A record gets `rust_lists` when a list field of it goes by a `copy` into a list field of another such record, or comes from one. The temporary between the two fields goes away.
 
 The rules of step 12:
 
@@ -3809,6 +3818,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-57 | `legalize` puts the value of a temporary with one use back into its expression when no effect, trap or changed value can show the move; `--ownership=off` keeps the plain form. Lowering names an operand before it knows what runs beside it, and most of those names have no reason in the final statement | 11.3 |
 | CD-ir-58 | On TypeScript and Kotlin a private record type that no code in the file changes has the class shared heap after `legalize`; `--ownership=off` keeps the copies. A program with a state and a view of it spent most of its time and memory on copies of lists that nothing writes | 11.3 |
 | CD-ir-59 | The arms of a labeled `match` return the result where the function returns it, and a subject that is a variable that never changes has no second name | 11.3 |
+| CD-ir-60 | A private record that repeated code copies and that no code changes is an `Rc` of its fields on Rust, and its list fields can be an `Rc` too. A copy was a deep clone: `reducer-history` took 28.8 ms and 80 MB, and takes 0.9 ms and 6 MB. A count for each copied record made a program that builds a million records and copies one of them 37% slower, so only a copy in repeated code counts | 11.3 |
 
 ### 15.2 Problems in the decisions
 

@@ -518,6 +518,25 @@ impl<T> ::std::cmp::PartialEq for Tag<T> {
 
 The literal `{ name: "a" }` of type `Tag<User>` prints `Tag::<User> { name: "a".to_string(), cn_marker: ::std::marker::PhantomData }`.
 
+7. A record with `rust_shared` (`../toolchain/ir.md`, section 11.3, step 20) is an `Rc` of the struct `cn_fields_<Name>`, which holds the fields:
+
+```rust
+#[derive(Clone, PartialEq)]
+struct Item(::std::rc::Rc<cn_fields_Item>);
+impl ::std::ops::Deref for Item {
+    type Target = cn_fields_Item;
+    fn deref(&self) -> &cn_fields_Item { &self.0 }
+}
+#[derive(Clone, PartialEq)]
+struct cn_fields_Item {
+    name: String,
+    tags: ::std::rc::Rc<::std::vec::Vec<String>>,
+}
+```
+
+   A read of a field goes through `Deref` and prints as on each other record, and a copy prints the same `clone()`. A literal prints `Item(::std::rc::Rc::new(cn_fields_Item { ... }))`. No part can move out of an `Rc`. When the code names only parts of a local, and one of them moves, the local gives up its `Rc` where it gets its value: `let it = ::std::rc::Rc::unwrap_or_clone(it.0);`. With one owner that copies nothing. In each other place the part that moves is a clone.
+8. A list field of a record with `rust_lists` is `Rc<Vec<T>>`, as `tags` above. A read prints `(*x.tags)`, a new list `Rc::new(v)`, the list field of another such record `Rc::clone(&x.tags)`, or `x.tags` when it moves, and a list that moves to any other place `Rc::unwrap_or_clone(x.tags)`.
+
 ### 5.2 Enums
 
 **Without payload.**

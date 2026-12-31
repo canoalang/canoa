@@ -55,7 +55,8 @@ Edition 2024, `rust-version = "1.98"`, stable features, `unsafe` forbidden in ge
 
 - a function value: `Rc<dyn Fn>` (above), in any type position: a field, an element, a parameter, a result, a local;
 - the cell of a local shared variable (VAL7): `Rc<Cell<T>>` or `Rc<RefCell<T>>`, only as the whole type of a local, for the cell itself and for the clone that a capture binds;
-- the state of a `Task`, behind the handle type of the runtime, because every copy of a `Task` is the same task (VAL3).
+- the state of a `Task`, behind the handle type of the runtime, because every copy of a `Task` is the same task (VAL3);
+- a private record that no code changes and that repeated code copies, and the list fields of such a record (`../toolchain/ir.md`, section 11.3, step 20; CD-ir-60).
 
 The output holds no `Arc`, except the one waker of the main task in the runtime: `std::task::Wake` takes nothing else (CD-rust-42). Module state (below) and a cell for one call (VAL7) hold no `Rc`. A value of any other type stands in an `Rc` only as a capture of a function value, as the content of a cell, or as the result that the state of a `Task` holds. No program sees that sharing: a cell is the storage of one variable, an `Fn` never changes its captures, and each `await` copies the result of a task (VAL4). Raw text (FFI3), an `extern type` entry included, and host files are the code of the developer, and this rule does not cover them. A later feature that needs another form adds it to this list in the change that builds it, so that the gate of M2 stays green (ROAD, rule 2). Two options of VAL11 are such features: an immutable record type is `Rc<T>` ([next]), and a string is `Rc<str>` ([later]). The gate of M2 checks this rule (ROAD).
 

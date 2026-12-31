@@ -240,6 +240,9 @@ pub(crate) fn legalize(input: &FileIr, caps: &Caps) -> FileIr {
         if matches!(caps.target, Target::Ts | Target::Kotlin) {
             crate::frozen::run(&mut ir);
         }
+        if caps.target == Target::Rust {
+            crate::counted::run(&mut ir);
+        }
         crate::fold::run(&mut ir, caps.target);
     }
     crate::locals::run(&mut ir, !caps.code_after_never || input.options.tests);

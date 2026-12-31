@@ -1,0 +1,27 @@
+main.cn:37:14  copy  param-stored  one string  tag.name
+main.cn:38:11  copy  param-stored  one string?  tag.note
+main.cn:40:13  copy  param-stored  one string  it.extra.name
+main.cn:45:14  copy  param-stored  a list of string  it.tags
+main.cn:54:16  copy  cannot-move  one string  name
+main.cn:54:22  copy  cannot-move  one Item  old
+main.cn:56:14  copy  used-later  one string  made.name
+main.cn:56:25  copy  used-later  one Item  made
+main.cn:57:46  copy  used-later  one Item  made
+main.cn:62:38  copy  param-stored  one Item  p.b
+main.cn:62:46  copy  param-stored  one Item  p.a
+main.cn:65:37  copy  param-stored  one Item  it
+main.cn:70:35  copy  used-later  a list of Node  node.children
+main.cn:82:15  copy  param-stored  one Item  items[0]
+main.cn:85:15  copy  param-stored  one Item  it
+main.cn:100:14  copy  used-later  one State  state
+main.cn:105:17  copy  used-later  one State  state
+main.cn:106:26  copy  used-later  one State  state
+main.cn:110:23  copy  used-later  one Item  one
+main.cn:111:32  copy  used-later  one Item  one
+main.cn:111:49  copy  used-later  one Item  two
+main.cn:113:26  copy  used-later  one Item  one
+main.cn:115:23  copy  used-later  one Item  one
+main.cn:115:46  copy  used-later  one Item  one
+main.cn:117:10  copy  cannot-move  one Item  state.items[i]
+main.cn:125:19  copy  used-later  one Item  one
+26 copies: used-later 14, cannot-move 3, param-stored 9

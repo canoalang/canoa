@@ -16,7 +16,7 @@ use crate::lower::generics::{walk_block, walk_captures, walk_expr};
 type Decls = FxHashSet<DeclId>;
 
 pub(crate) fn run(ir: &mut FileIr) {
-    let mut frozen = candidates(ir);
+    let mut frozen = candidates(ir, |class| class == TypeClass::Owned);
     while !frozen.is_empty() {
         let found = scan(ir, &frozen);
         if found.is_empty() {
@@ -29,9 +29,9 @@ pub(crate) fn run(ir: &mut FileIr) {
     }
 }
 
-/// The private types with parts that a value could change. Native code can keep and change what it gets, so a file with
+/// The private types of a class that fits. Native code can keep and change what it gets, so a file with
 /// native code has none.
-fn candidates(ir: &FileIr) -> Decls {
+pub(crate) fn candidates(ir: &FileIr, fits: impl Fn(TypeClass) -> bool) -> Decls {
     let native = !ir.raw.is_empty()
         || !ir.foreign_imports.is_empty()
         || (ir.items.iter())
@@ -67,9 +67,9 @@ fn candidates(ir: &FileIr) -> Decls {
             open.extend(ir.decls[decl].kind.fields().map(|field| field.ty));
         }
     }
-    let owned: Decls = (ir.types.iter())
+    let fitting: Decls = (ir.types.iter())
         .filter_map(|(ty, kind)| match kind {
-            Type::Named { decl, .. } if ir.classes[ty] == TypeClass::Owned => Some(*decl),
+            Type::Named { decl, .. } if fits(ir.classes[ty]) => Some(*decl),
             _ => None,
         })
         .collect();
@@ -77,7 +77,7 @@ fn candidates(ir: &FileIr) -> Decls {
         let kind = &ir.decls[*decl].kind;
         matches!(kind, DeclKind::Record { .. } | DeclKind::Enum { .. })
             && ir.decls[*decl].type_params.is_empty()
-            && owned.contains(decl)
+            && fitting.contains(decl)
             && !seen.contains(decl)
     });
     own.into_iter().collect()
@@ -432,7 +432,7 @@ impl Body<'_> {
 }
 
 /// The types inside a type, without the fields of a declaration.
-fn parts(ty: &Type) -> Vec<TypeId> {
+pub(crate) fn parts(ty: &Type) -> Vec<TypeId> {
     match ty {
         Type::Optional(inner) | Type::Array(inner) | Type::Set(inner) | Type::Cell(inner) => {
             vec![*inner]
@@ -609,7 +609,7 @@ fn root(place: &Place) -> Option<LocalId> {
 }
 
 /// The locals that a statement writes after their `let`.
-fn assigned(block: &Block, locals: &mut FxHashSet<LocalId>) {
+pub(crate) fn assigned(block: &Block, locals: &mut FxHashSet<LocalId>) {
     for stmt in &block.stmts {
         match &stmt.kind {
             StmtKind::Assign { place, .. } => locals.extend(root(place)),

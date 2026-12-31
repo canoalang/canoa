@@ -1,0 +1,133 @@
+// Rust holds a record that the program copies and no code changes in an `Rc` (toolchain/ir.md, section 11.3, step 20).
+// Each part here makes a second value of such a record, or takes a part out of one.
+
+type Tag = { name: string, note: string? }
+type Item = { id: int, name: string, tags: string[], tag: Tag, extra: Tag? }
+type State = { items: Item[], owner: string, last: Item?, byName: Map<string, Item> }
+type Pair = { a: Item, b: Item }
+enum Event { Seen(item: Item, times: int), None }
+type Node = { name: string, children: Node[] }
+
+fn item(id: int): Item {
+  return {
+    id: id,
+    name: `n${id}`,
+    tags: ["x", `t${id}`],
+    tag: { name: `m${id}`, note: id % 2 == 0 ? `even` : null },
+    extra: id > 1 ? { name: "e", note: null } : null,
+  }
+}
+
+// Every part leaves the parameter.
+fn renamed(it: Item, name: string): Item {
+  return { ...it, name: name }
+}
+
+// The whole value leaves on one path, and its parts on the other.
+fn maybe(it: Item, id: int): Item {
+  if (it.id != id) {
+    return it
+  }
+  return { ...it, tags: it.tags.concat(["hit"]) }
+}
+
+// A part of a part, and a part below an optional.
+fn note(it: Item): string {
+  const tag = it.tag
+  let text = tag.name
+  text += tag.note ?? "-"
+  if (it.extra != null) {
+    text += it.extra.name
+  }
+  return text
+}
+fn tagsOf(it: Item): string[] {
+  let tags = it.tags
+  tags.push("own")
+  return tags
+}
+
+fn next(state: State, id: int): State {
+  const made = item(id)
+  let byName: Map<string, Item> = Map()
+  for (const [name, old] of state.byName) {
+    byName.set(name, old)
+  }
+  byName.set(made.name, made)
+  return { ...state, items: [...state.items, made], last: made, byName: byName }
+}
+fn cleared(state: State): State {
+  return { ...state, items: state.items.map((it) => ({ ...it, id: 0, tags: [] })) }
+}
+fn swap(p: Pair): Pair { return { a: p.b, b: p.a } }
+fn seen(e: Event): Item? {
+  return match (e) {
+    .Seen(it, times) => times > 1 ? it : null,
+    .None => null,
+  }
+}
+fn grown(node: Node, name: string): Node {
+  return { ...node, children: [...node.children, { name: name, children: node.children }] }
+}
+
+impl Item {
+  fn label(self): string { return `${self.id}:${self.name}` }
+}
+
+let kept: Item[] = []
+fn keep(it: Item) { kept.push(it) }
+
+// The best value changes as a whole.
+fn best(items: Item[]): Item {
+  let found = items[0]
+  for (const it of items) {
+    if (it.id > found.id) {
+      found = it
+    }
+  }
+  return found
+}
+
+fn later(it: Item): () => string {
+  return () => `${it.name}${it.tags}`
+}
+
+// Only a copy that can run many times gives a type its count, so a loop calls this.
+fn round() {
+  let state: State = { items: [], owner: "o", last: null, byName: Map() }
+  let old: State[] = []
+  for (const i of 0..<3) {
+    old.push(state)
+    state = next(state, i)
+  }
+  print(old)
+  print(state)
+  print(cleared(state))
+  print(state == cleared(state))
+  print(state.items[1] == item(1))
+
+  const one = item(1)
+  const two = renamed(one, "two")
+  print(`${one} ${two} ${maybe(one, 1)} ${maybe(two, 5)}`)
+  print(`${note(one)} ${note(item(2))} ${tagsOf(one)} ${one.tags}`)
+  const pair = swap({ a: one, b: two })
+  print(`${pair} ${swap(pair).a.name}`)
+  print(`${seen(.Seen(one, 2))} ${seen(.Seen(one, 1))} ${seen(.None)}`)
+  for (const i of 0..<2) {
+    keep(state.items[i])
+  }
+  print(`${kept.length} ${kept[1].label()} ${best(kept).name}`)
+  let tree: Node = { name: "r", children: [] }
+  for (const i of 0..<3) {
+    tree = grown(tree, `c${i}`)
+  }
+  print(tree)
+  const f = later(one)
+  print(`${f()} ${f()} ${one.name}`)
+}
+
+export fn main() {
+  for (const _ of 0..<2) {
+    round()
+  }
+}

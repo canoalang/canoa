@@ -3,6 +3,7 @@
 //! MOD3 (`language/execution.md`, section 3.5). It derives nothing: every name, mark and scratch
 //! local comes from the IR.
 
+mod counted;
 mod direct;
 mod parts;
 
@@ -2122,12 +2123,18 @@ impl Module<'_> {
             unreachable!()
         };
         self.guard(w);
+        let mut name = spell(&declaration.name);
         if declaration.native.rust_clone && marker.is_none() {
-            w.text(if declaration.native.rust_partial_eq {
+            let derives = if declaration.native.rust_partial_eq {
                 "#[derive(Clone, PartialEq)]"
             } else {
                 "#[derive(Clone)]"
-            });
+            };
+            if declaration.native.rust_shared {
+                self.shared_head(w, id, derives);
+                name = self.fields_name(&name);
+            }
+            w.text(derives);
             w.newline();
         }
         let vis = match declaration.vis {
@@ -2146,15 +2153,16 @@ impl Module<'_> {
         } else {
             format!("<{}>", parameters.join(", "))
         };
-        w.text(&format!(
-            "{vis}struct {}{parameters} {{",
-            spell(&declaration.name)
-        ));
+        w.text(&format!("{vis}struct {name}{parameters} {{"));
         w.indented(|w| {
             for field in fields {
                 let ty = self.type_text(field.ty, false);
                 let ty = if field.indirect {
                     format!("::std::boxed::Box<{ty}>")
+                } else if declaration.native.rust_lists
+                    && matches!(self.ir.types[field.ty], Type::Array(_))
+                {
+                    format!("::std::rc::Rc<{ty}>")
                 } else {
                     ty
                 };
@@ -2249,6 +2257,8 @@ struct Body<'a> {
     lone_arguments: FxHashSet<LocalId>,
     /// The function gives the known name of a variant (`Module::gives_names`).
     names: bool,
+    /// The locals whose shared record leaves its `Rc` at once ([`Self::open`]).
+    opened: FxHashSet<LocalId>,
 }
 
 impl<'a> Body<'a> {
@@ -2324,6 +2334,7 @@ impl<'a> Body<'a> {
             inside: Cell::new(false),
             lone_arguments: lone_arguments(func),
             names: false,
+            opened: FxHashSet::default(),
         };
         // A value whose functions take other views is built again, so it is no reference (section 4.1).
         for (local, value) in entries {
@@ -2336,6 +2347,7 @@ impl<'a> Body<'a> {
                 body.aliases.insert(local);
             }
         }
+        body.find_opened();
         body
     }
     /// The local holds a reference in the form of a read-only parameter.
@@ -2454,7 +2466,8 @@ impl<'a> Body<'a> {
             w.newline();
             w.text("}");
         } else {
-            self.block(w, &self.func.body);
+            let params: Vec<_> = self.func.params.iter().map(|param| param.local).collect();
+            self.opened_block(w, &self.func.body, &params);
         }
         if let Some((ty, reader)) = self.direct_reader() {
             w.newline();
@@ -2916,39 +2929,41 @@ impl<'a> Body<'a> {
             return;
         }
         w.text("{");
-        w.indented(|w| {
-            let mut index = 0;
-            // The guards of section 7.5, rule 6, with the statement after which each ends.
-            let mut guards = Vec::new();
-            while let Some(stmt) = block.stmts.get(index) {
-                if let Some((local, _)) = self.guarded(stmt) {
-                    guards.push((held_to(&block.stmts, index, local, &self.aliases), local));
-                }
-                w.newline();
-                if self.sized_map(w, &block.stmts[index..]) {
-                    index += 1;
-                } else if self.collect_map(w, &block.stmts[index..]) {
-                    index += 2;
-                } else if let Some(update) = self.map_update(&block.stmts[index..]) {
-                    w.mapped(block.stmts[index + update.end].origin, |w| {
-                        self.print_map_update(w, &block.stmts[index..], &update)
-                    });
-                    index += update.end + 1;
-                } else {
-                    w.mapped(stmt.origin, |w| self.stmt(w, stmt));
-                    index += 1;
-                }
-                guards.retain(|&(last, local)| {
-                    if last < index {
-                        w.newline();
-                        w.text(&format!("::std::mem::drop({});", guard_name(local)));
-                    }
-                    last >= index
-                });
-            }
-        });
+        w.indented(|w| self.statements(w, block));
         w.newline();
         w.text("}");
+    }
+
+    fn statements(&self, w: &mut CodeWriter, block: &Block) {
+        let mut index = 0;
+        // The guards of section 7.5, rule 6, with the statement after which each ends.
+        let mut guards = Vec::new();
+        while let Some(stmt) = block.stmts.get(index) {
+            if let Some((local, _)) = self.guarded(stmt) {
+                guards.push((held_to(&block.stmts, index, local, &self.aliases), local));
+            }
+            w.newline();
+            if self.sized_map(w, &block.stmts[index..]) {
+                index += 1;
+            } else if self.collect_map(w, &block.stmts[index..]) {
+                index += 2;
+            } else if let Some(update) = self.map_update(&block.stmts[index..]) {
+                w.mapped(block.stmts[index + update.end].origin, |w| {
+                    self.print_map_update(w, &block.stmts[index..], &update)
+                });
+                index += update.end + 1;
+            } else {
+                w.mapped(stmt.origin, |w| self.stmt(w, stmt));
+                index += 1;
+            }
+            guards.retain(|&(last, local)| {
+                if last < index {
+                    w.newline();
+                    w.text(&format!("::std::mem::drop({});", guard_name(local)));
+                }
+                last >= index
+            });
+        }
     }
 
     /// `m.set(k, E[m.get(k)])` with one key is one lookup (row 193, TGT3). An update stays a read and a write when
@@ -3142,7 +3157,8 @@ impl<'a> Body<'a> {
             w.mapped(local.origin, |w| w.text(&spell_local(&local.name)));
             w.text(&format!(": {} = ", self.type_text(local.ty, false)));
             self.expr(w, over, At::Operand, Want::Owned);
-            let element = self.local(*element);
+            let id = *element;
+            let element = self.local(id);
             let name = if element.unused {
                 "_".into()
             } else {
@@ -3150,6 +3166,7 @@ impl<'a> Body<'a> {
             };
             w.text(&format!(".into_iter().map(|{name}| {{"));
             w.indented(|w| {
+                self.open(w, id);
                 for stmt in steps {
                     w.newline();
                     w.mapped(stmt.origin, |w| self.stmt(w, stmt));
@@ -3209,6 +3226,9 @@ impl<'a> Body<'a> {
     fn stmt(&self, w: &mut CodeWriter, stmt: &Stmt) {
         let before = self.borrows.replace(may_borrow(stmt));
         self.stmt_text(w, stmt);
+        if let Some(local) = Self::bound(stmt) {
+            self.open(w, local);
+        }
         self.borrows.set(before);
     }
 
@@ -3386,7 +3406,7 @@ impl<'a> Body<'a> {
             }
             StmtKind::ForEach {
                 label,
-                binding: canoa_ir::LoopBinding::One(local),
+                binding: canoa_ir::LoopBinding::One(id),
                 over,
                 kind,
                 body,
@@ -3400,7 +3420,7 @@ impl<'a> Body<'a> {
                 }
                 self.label(w, *label);
                 w.text("for ");
-                let local = self.local(*local);
+                let local = self.local(*id);
                 let name = if local.unused {
                     "_".into()
                 } else {
@@ -3441,7 +3461,7 @@ impl<'a> Body<'a> {
                     self.expr(w, over, At::Any, Want::Owned);
                 }
                 w.text(" ");
-                self.block(w, body);
+                self.opened_block(w, body, &[*id]);
             }
             StmtKind::Return(value) => {
                 w.text("return");
@@ -4022,7 +4042,7 @@ impl<'a> Body<'a> {
                         .expect("record field");
                     text.push('.');
                     text.push_str(&spell(field.name));
-                    if field.indirect {
+                    if field.indirect || self.m.shared_list(ty, *index) {
                         text = format!("(*{text})");
                     }
                     ty = field.ty;
@@ -4190,6 +4210,9 @@ impl<'a> Body<'a> {
         else {
             return None;
         };
+        if let Some(text) = self.cloned_part(e) {
+            return Some((text, false));
+        }
         let parts = |step: &&canoa_ir::Step| {
             matches!(
                 step,
@@ -4228,6 +4251,12 @@ impl<'a> Body<'a> {
                     let field =
                         (self.m.ir.record_field(ty, *index as usize)).expect("record field");
                     let part = format!("{}.{}", closed(&text, open), spell(field.name));
+                    if self.m.shared_list(ty, *index) {
+                        text = format!("::std::rc::Rc::unwrap_or_clone({part})");
+                        open = false;
+                        ty = next;
+                        continue;
+                    }
                     match field.indirect {
                         true => (format!("*{part}"), true),
                         false => (part, false),
@@ -5517,7 +5546,13 @@ impl<'a> Body<'a> {
             }
             ExprKind::Record { ty, fields } => {
                 let declarations = self.m.ir.record_fields(*ty).expect("record constructor");
+                let shared = self.m.shared(*ty).is_some();
                 w.text(&match self.ty(*ty) {
+                    Type::Named { decl, .. } if shared => {
+                        let name = self.m.declared_name(&self.m.ir.decls[*decl]);
+                        let fields = self.m.fields_name(&name);
+                        format!("{name}(::std::rc::Rc::new({fields}")
+                    }
                     Type::Shape { shape, .. } => self.m.shape_name(*shape),
                     Type::Named { decl, args } => {
                         let declaration = &self.m.ir.decls[*decl];
@@ -5543,8 +5578,15 @@ impl<'a> Body<'a> {
                     }
                     let declaration = &declarations[field.field as usize];
                     w.text(&format!("{}: ", spell(declaration.name)));
+                    let list = self.m.shared_list(*ty, field.field);
+                    if list && let Some(text) = self.list_field(&field.value) {
+                        w.mapped(field.value.origin, |w| w.text(&text));
+                        continue;
+                    }
                     if declaration.indirect {
                         w.text("::std::boxed::Box::new(");
+                    } else if list {
+                        w.text("::std::rc::Rc::new(");
                     }
                     self.declared_write(
                         w,
@@ -5553,7 +5595,7 @@ impl<'a> Body<'a> {
                         declaration.ty,
                         Want::Owned,
                     );
-                    if declaration.indirect {
+                    if declaration.indirect || list {
                         w.text(")");
                     }
                 }
@@ -5561,7 +5603,7 @@ impl<'a> Body<'a> {
                     w.text(if fields.is_empty() { "" } else { ", " });
                     w.text(MARKER);
                 }
-                w.text(" }");
+                w.text(if shared { " }))" } else { " }" });
             }
             ExprKind::Use { place, .. } => w.text(&self.place(place)),
             ExprKind::Call(call) if let Some(parts) = self.call_parts(e) => {
