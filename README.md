@@ -9,6 +9,8 @@ A new statically typed programming language that compiles to TypeScript, Rust, S
 the same behaviour on every target. Source files end in `.cn` or `.canoa`. The compiler and every tool are one
 Rust program, `canoa`.
 
+**Canoa is pre-alpha.** It is at an early stage of development, and not ready for testing yet.
+
 ```canoa
 enum Shape { Circle(radius: float), Rect(width: float, height: float) }
 

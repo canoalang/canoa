@@ -2,8 +2,10 @@
 
 ## Candidate for 0.1 (2026-12-27)
 
-Canoa is ready to use from this repository: `cargo install --path crates/canoa_cli --locked` installs the compiler,
-and [the course](website/learn/README.md) teaches the language in 34 chapters. This section is no sign-off and no
+**Canoa is pre-alpha.** It is at an early stage of development, and not ready for testing yet.
+
+`cargo install --path crates/canoa_cli --locked` installs the compiler from this repository, and
+[the course](website/learn/README.md) teaches the language in 34 chapters. This section is no sign-off and no
 release. `tests/gates/met.txt` stays empty, because every gate of M2 to M6 has an open item. The sections below this
 one are older, and this one replaces what they say about the same item.
 
