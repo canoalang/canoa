@@ -5,7 +5,7 @@ not gate evidence** (testing 12.4): `ci/gate_steps.py` refuses both hosts.
 
 | Part | Date, commit | Computer |
 | --- | --- | --- |
-| Workloads | 2026-12-31, `818da6af`; `recount` and `text-scan` on Rust, `e953b1d1` | Apple M5 Pro, 15 cores, macOS 27.3.1 |
+| Workloads | 2026-12-31, `818da6af`; `recount` and `text-scan` on Rust, `e953b1d1`; `cache-hit-part` and `view-model` on Rust, `ead97a65` | Apple M5 Pro, 15 cores, macOS 27.3.1 |
 | Compiler, server | 2026-12-26, `f5f036da` | Intel Core i9-10850K, 20 cores, Linux 7.3.0-23-generic x86_64, power profile `performance`; the programs run on 14 of the cores |
 
 On the Mac no other builds or tests ran during the measurements, but the desktop was in use: the load average was 4 to 5.
@@ -32,7 +32,7 @@ that of TypeScript / Rust / Swift / Kotlin. 78 of 85 measurements with a limit a
 
 | Workload | Limit | Node | Bun | Rust | Swift | Kotlin |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| cache-hit-part | none | 0.98 / 1.03 | 1.14 / 0.91 | 6.95 / 1.07 | 1.04 / 1.10 | 2.13 / 2.29 |
+| cache-hit-part | none | 0.98 / 1.03 | 1.14 / 0.91 | 0.69 / 1.06 | 1.04 / 1.10 | 2.13 / 2.29 |
 | derived-list | 1.5 / 1.5 / 1.5 / 1.5 | 0.88 / 0.98 | 1.13 / 1.01 | **1.67** / 1.12 | 1.23 / **1.83** | 0.96 / 1.03 |
 | json-decode | 1.5 / 1.5 / 1.5 / 1.5 | 1.27 / 0.90 | 1.39 / 1.18 | 0.59 / 1.01 | 0.54 / 1.26 | 1.17 / 1.03 |
 | json-encode | 1.3 / 1.3 / 1.3 / 1.3 | 1.07 / 1.02 | 1.18 / 1.03 | 0.67 / 1.07 | 0.72 / **1.34** | 1.08 / 1.15 |
@@ -51,7 +51,7 @@ that of TypeScript / Rust / Swift / Kotlin. 78 of 85 measurements with a limit a
 | state-machine | 1.1 / 1.1 / 1.1 / 1.1 | 0.64 / 1.04 | **1.12** / 1.06 | **1.29** / 1.04 | 0.82 / 1.08 | **1.35** / 1.02 |
 | text-scan | 1.5 / 1.5 / 1.5 / 1.5 | 0.79 / 1.04 | 0.84 / 1.09 | 1.20 / 1.11 | 0.83 / 1.12 | 1.11 / 0.99 |
 | tree-leaves | 1.5 / 1.5 / 1.5 / 1.5 | 0.90 / 1.09 | 1.04 / 1.10 | 1.02 / 1.01 | 0.91 / 0.89 | 0.64 / 1.00 |
-| view-model | none | 0.92 / 1.04 | 0.64 / 1.12 | 4.27 / 1.06 | 1.53 / 1.03 | 0.86 / 0.92 |
+| view-model | none | 0.92 / 1.04 | 0.64 / 1.12 | 1.19 / 1.05 | 1.53 / 1.03 | 0.86 / 0.92 |
 
 **No change of the compiler since 2026-12-26 made these misses.** The compiler of that day gives them on the Mac too, so
 the computer and its tools make the difference to the Linux run. The six workloads with a miss ran again on the
@@ -80,8 +80,10 @@ same day, with this compiler and with that of the run of 2026-12-26 (`f5f036da`)
 
 `render` on Kotlin, the miss of 2026-12-26 (1.27 / 1.33 on the Linux computer), is inside its limit here.
 
-The three workloads with no limit show what immutable data costs (VAL11). The highest are on Rust, where the program copies
-and the reference shares: `cache-hit-part` with 6.95 times the time and `view-model` with 4.27 times.
+The three workloads with no limit show what immutable data costs (VAL11). The highest is
+`cache-hit-part` on the JVM, with 2.13 times the time. On Rust `cache-hit-part` took 6.95 times the time and `view-model`
+4.27 times, because the program copied what the reference shares; since `ead97a65` a count stands for the copy
+(CD-ir-62).
 
 ## Compiler
 

@@ -536,6 +536,14 @@ struct cn_fields_Item {
 
    A read of a field goes through `Deref` and prints as on each other record, and a copy prints the same `clone()`. A literal prints `Item(::std::rc::Rc::new(cn_fields_Item { ... }))`. No part can move out of an `Rc`. When the code names only parts of a local, and one of them moves, the local gives up its `Rc` where it gets its value: `let it = ::std::rc::Rc::unwrap_or_clone(it.0);`. With one owner that copies nothing. In each other place the part that moves is a clone.
 8. A list field of a record with `rust_lists` is `Rc<Vec<T>>`, as `tags` above. A read prints `(*x.tags)`, a new list `Rc::new(v)`, the list field of another such record `Rc::clone(&x.tags)`, or `x.tags` when it moves, and a list that moves to any other place `Rc::unwrap_or_clone(x.tags)`.
+9. A `string` field with its bit in `rust_texts` is `Rc<String>`, with the forms of rule 8.
+10. A function of `counted_results` gives `Rc<Vec<T>>` or `Option<Rc<Vec<T>>>`. Its `return` prints `Rc::clone(&x.tags)` for the copy of a list field, and `Rc::new(v)` for each other list. A caller that only reads the list holds the count and has a view for the name; each other caller takes the list out:
+
+    ```rust
+    let cn_h_lines = lookup(&mut cache, &key);
+    let lines: ::std::option::Option<&[String]> = cn_h_lines.as_deref().map(::std::vec::Vec::as_slice);
+    let mine = lookup(&mut cache, &key).map(::std::rc::Rc::unwrap_or_clone);
+    ```
 
 ### 5.2 Enums
 

@@ -2155,13 +2155,11 @@ impl Module<'_> {
         };
         w.text(&format!("{vis}struct {name}{parameters} {{"));
         w.indented(|w| {
-            for field in fields {
+            for (index, field) in fields.iter().enumerate() {
                 let ty = self.type_text(field.ty, false);
                 let ty = if field.indirect {
                     format!("::std::boxed::Box<{ty}>")
-                } else if declaration.native.rust_lists
-                    && matches!(self.ir.types[field.ty], Type::Array(_))
-                {
+                } else if self.counted_field(id, index, field.ty) {
                     format!("::std::rc::Rc<{ty}>")
                 } else {
                     ty
@@ -2259,6 +2257,10 @@ struct Body<'a> {
     names: bool,
     /// The locals whose shared record leaves its `Rc` at once ([`Self::open`]).
     opened: FxHashSet<LocalId>,
+    /// The locals of a list that a function gives in an `Rc` and that the code only reads ([`Self::counted_let`]).
+    counted_lists: FxHashSet<LocalId>,
+    /// The next call of such a function keeps the `Rc`.
+    counted: Cell<bool>,
 }
 
 impl<'a> Body<'a> {
@@ -2335,7 +2337,12 @@ impl<'a> Body<'a> {
             lone_arguments: lone_arguments(func),
             names: false,
             opened: FxHashSet::default(),
+            counted_lists: FxHashSet::default(),
+            counted: Cell::new(false),
         };
+        if !m.ir.counted_results.is_empty() {
+            body.find_counted();
+        }
         // A value whose functions take other views is built again, so it is no reference (section 4.1).
         for (local, value) in entries {
             let fits = match value.is_default_view() {
@@ -2907,6 +2914,8 @@ impl<'a> Body<'a> {
             w.text(" -> ");
             if self.names {
                 w.text(&format!("&'static {}", self.m.native_type("str")));
+            } else if self.gives_count() {
+                w.text(&self.m.counted_result(func.result));
             } else {
                 w.text(&self.type_text(func.result, false));
             }
@@ -3270,6 +3279,11 @@ impl<'a> Body<'a> {
                     w.text(&format!(").format_into(&mut {buffer});"));
                     return;
                 }
+                if let Some(init) = init
+                    && self.counted_lists.contains(id)
+                {
+                    return self.counted_let(w, *id, init);
+                }
                 w.text(if local.changed { "let mut " } else { "let " });
                 w.mapped(local.origin, |w| w.text(&spell_local(&local.name)));
                 match init {
@@ -3489,10 +3503,10 @@ impl<'a> Body<'a> {
                             let name: String = template.parts.iter().map(text).collect();
                             w.text(&string_literal(&name));
                         }
-                        _ => {
-                            let want = if self.names { Want::View } else { Want::Owned };
-                            self.expected(w, value, At::Any, want, self.func.result);
+                        _ if self.names => {
+                            self.expected(w, value, At::Any, Want::View, self.func.result);
                         }
+                        _ => self.returned(w, value),
                     }
                 }
                 w.text(";");
@@ -5293,7 +5307,7 @@ impl<'a> Body<'a> {
                     w.text("return");
                     if let Some(value) = value {
                         w.text(" ");
-                        self.expected(w, value, At::Any, Want::Owned, self.func.result);
+                        self.returned(w, value);
                     }
                 }
                 canoa_ir::Exit::Break(label) => self.jump_text(w, "break", *label),
@@ -6222,7 +6236,24 @@ impl<'a> Body<'a> {
     }
 
     fn called(&self, w: &mut CodeWriter, call: &Call, ty: TypeId) {
+        let counted = matches!(call.callee, Callee::Fn(ItemRef::Own(id))
+            if self.m.ir.counted_results.contains(&id));
+        if self.counted.replace(false) || !counted {
+            return self.call_value(w, call, ty, |w| self.call(w, call, ty));
+        }
+        // The caller takes the list, so the last owner gives it and any other one a copy.
+        let optional = matches!(self.ty(ty), Type::Optional(_));
+        w.text(if optional {
+            ""
+        } else {
+            "::std::rc::Rc::unwrap_or_clone("
+        });
         self.call_value(w, call, ty, |w| self.call(w, call, ty));
+        w.text(if optional {
+            ".map(::std::rc::Rc::unwrap_or_clone)"
+        } else {
+            ")"
+        });
     }
 
     /// The declared and the actual type of a call's result whose functions take a `&T`, when the caller passes the

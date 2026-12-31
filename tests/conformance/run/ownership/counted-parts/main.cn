@@ -1,0 +1,144 @@
+// Rust gives the lists and the texts of a record a count of their own, and a function that gives such a list to a
+// caller that only reads it gives the count (toolchain/ir.md, section 11.3, step 20).
+
+type Line = { text: string, words: string[], note: string, last: string? }
+type Entry = { key: string, lines: string[], sizes: int[], line: Line }
+type Cache = { entries: Map<string, Entry>, order: Entry[], hits: int, title: string }
+type View = { title: string, key: string, words: string[], count: int, note: string }
+
+fn entry(k: int): Entry {
+  return {
+    key: `k${k}`,
+    lines: [`a${k}`, `b${k}`, "end"],
+    sizes: [k, k + 1],
+    line: { text: `text ${k}`, words: ["w", `w${k}`], note: "", last: k > 1 ? "last" : null },
+  }
+}
+
+// The cache changes while the caller holds the list.
+fn lookup(&cache: Cache, key: string): string[]? {
+  const found = cache.entries.get(key)
+  if (found == null) {
+    return null
+  }
+  cache.hits += 1
+  return found.lines
+}
+
+// A new list on one path, and a list of a record on the others.
+fn wordsOf(e: Entry, own: bool): string[] {
+  if (own) {
+    return ["own", e.key]
+  }
+  if (e.key == "k2") {
+    return []
+  }
+  return e.line.words
+}
+fn sizesAt(cache: Cache, i: int): int[] {
+  return cache.order[i].sizes
+}
+fn chosen(cache: Cache, i: int): string[]? {
+  return match (i) {
+    0 => cache.order[0].lines,
+    1 => null,
+    _ => ["other"],
+  }
+}
+fn again(e: Entry): string[] {
+  const words = e.line.words
+  return words
+}
+fn perhaps(e: Entry, more: string[]?): string[]? {
+  if (e.key == "k1") {
+    return more
+  }
+  return e.lines
+}
+
+fn viewOf(title: string, e: Entry): View {
+  return { title: title, key: e.key, words: e.line.words, count: e.lines.length, note: e.line.note }
+}
+fn retitled(v: View, e: Entry): View {
+  return { ...v, title: v.key, key: e.line.text }
+}
+
+fn show(xs: string[], sep: string): string { return xs.join(sep) }
+fn size<T>(xs: T[]): int { return xs.length }
+fn grow(&xs: string[]) { xs.push("grown") }
+
+fn round(&cache: Cache) {
+  const before = lookup(&cache, "k0")
+  cache.entries.set("k0", entry(7))
+  if (before != null) {
+    print(`${before} ${before.length} ${before[0]} ${show(before, "+")} ${before == ["a0", "b0", "end"]}`)
+    for (const line of before) {
+      print(line.count())
+    }
+    print(before.map((line) => line + "!"))
+  }
+  print(lookup(&cache, "none") == null)
+  print(lookup(&cache, "k1")?.length)
+  print((lookup(&cache, "k1") ?? []).length)
+
+  // A caller that changes, keeps or gives away the list has a list of its own.
+  let mine = lookup(&cache, "k1")!
+  grow(&mine)
+  mine[0] = "mine"
+  print(`${mine} ${lookup(&cache, "k1")}`)
+  let kept: string[][] = []
+  for (const i of 0..<3) {
+    const words = wordsOf(cache.order[i], i == 1)
+    print(`${words} ${size(words)} ${words.length == 0}`)
+    kept.push(words)
+    const sizes = sizesAt(cache, i)
+    let total = 0
+    for (const n of sizes) {
+      total += n
+    }
+    print(`${total} ${sizes.last()}`)
+    const some = chosen(cache, i)
+    print(some)
+    const more = again(cache.order[i])
+    const f = () => more.length + i
+    print(f())
+    const part = perhaps(cache.order[i], some)
+    const text = match (part) {
+      null => "none",
+      _ => part.join("/"),
+    }
+    print(text)
+  }
+  print(kept)
+
+  // Texts with a count: compared, joined, used as a key, changed and stored.
+  let seen: Map<string, int> = Map()
+  let names: string[] = []
+  let old = viewOf("none", cache.order[0])
+  for (const e of cache.order) {
+    const view = viewOf(cache.title, e)
+    const next = retitled(view, e)
+    let title = next.title
+    title += "?"
+    seen.set(view.key, view.count)
+    names.push(next.key)
+    print(`${view} ${next.key.toUpperCase()} ${title} ${view.key == e.key} ${view.key < next.key}`)
+    print(`${seen.get(view.key)} ${view.title.startsWith("t")} ${view == next} ${view.note.isEmpty}`)
+    print(`${old.key} ${old == view}`)
+    old = view
+  }
+  print(`${names} ${seen}`)
+}
+
+export fn main() {
+  let cache: Cache = { entries: Map(), order: [], hits: 0, title: "title" }
+  for (const k of 0..<3) {
+    cache.entries.set(`k${k}`, entry(k))
+    cache.order.push(entry(k))
+  }
+  for (const _ of 0..<2) {
+    round(&cache)
+  }
+  print(cache.hits)
+  print(cache)
+}

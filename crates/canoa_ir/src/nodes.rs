@@ -275,6 +275,8 @@ pub struct FileIr {
     /// The own types of which `legalize` proved, for TypeScript and Kotlin, that no code changes a part of a value. Their
     /// class is shared heap.
     pub unchanged: FxHashSet<DeclId>,
+    /// The functions that give their list in an `Rc` on Rust. Only `legalize` for Rust writes it.
+    pub counted_results: FxHashSet<ItemId>,
     /// W1 and W2 of VAL13 and the lints and hints of VAL9 (TOOL2). Never an error.
     pub warnings: Vec<Diagnostic>,
     /// The target that `legalize` prepared this IR for; `None` after step 5.
@@ -1292,6 +1294,8 @@ pub struct NativeDerives {
     pub rust_shared: bool,
     /// Each list field of the record is an `Rc` of the list.
     pub rust_lists: bool,
+    /// The `string` fields that are an `Rc` of the text: bit `i` is for the field `i`.
+    pub rust_texts: u64,
     pub swift_equatable: bool,
     pub swift_hashable: bool,
 }
