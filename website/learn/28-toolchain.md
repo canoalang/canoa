@@ -153,7 +153,7 @@ cat canoa.json
   "dev": "canoa watch"
 .canoa/*
 !.canoa/api/
-npm install --save-dev --save-exact canoa@0.1.0
+npm install --save-dev --save-exact canoa@0.1.1
 {
   "src": "src",
   "targets": {

@@ -62,7 +62,7 @@ canoa --version
 
 <!-- test: stdout -->
 ```text
-canoa 0.1.0
+canoa 0.1.1
 ```
 
 `canoa` is all that you need to check, format and build Canoa code. To *run* a program or its
