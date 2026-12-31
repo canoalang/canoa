@@ -58,7 +58,7 @@ export function matmul(a: number[], b: number[], c: number[], n: number): void {
         const cn_t19: number = (cn_t9 = cn_t18 + j, cn_t9 !== (cn_t9 | 0) && (cn_t9 > 9007199254740991 || cn_t9 < -9007199254740991) && cn_indexTrap(), cn_t9);
         const cn_t20: number = (b[cn_t19] ?? cn_indexTrap());
         const cn_t21: number = cn_t17 + (aik * cn_t20);
-        c[((cn_t16) >= 0 && (cn_t16) < c.length ? (cn_t16) : cn_indexTrap())] = cn_t21;
+        c[cn_t16] = cn_t21;
       }
     }
   }

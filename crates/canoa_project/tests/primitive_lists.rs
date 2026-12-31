@@ -64,7 +64,8 @@ fn a_top_level_place_takes_the_list_class_and_the_plain_form_keeps_mutable_list(
     has(&speed, "val x: Double = xs.getAt(cn_a)");
     has(&speed, "fun fill(ys: CnLongList, n: Long) {");
     has(&speed, "ys.push(");
-    has(&speed, "ys.setAt(cnIndex(");
+    has(&speed, "val cn_t4: Int = cnIndex(cn_t3, ys.size)");
+    has(&speed, "ys.setAt(cn_t4, ");
     has(&speed, "ys.getAt(cnIndex(");
     has(&speed, "val xs: CnDoubleList = CnDoubleList.lit(1.5, 2.5)");
     has(&speed, "var ys: CnLongList = CnLongList()");

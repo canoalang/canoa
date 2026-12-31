@@ -776,6 +776,8 @@ pub enum LocalRepr {
     Parts,
     /// A name, or the variable of a loop, whose part Rust copies because it stands in a `Box`.
     Copied,
+    /// An index of the list, which the declaration checks: a Kotlin `Int`.
+    Position(LocalId),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -791,6 +793,7 @@ Rules:
 5. `changed` is false on a local that no statement assigns or changes after its first value. The printer then writes the immutable form: `const`, `let` in Rust and Swift, `val` in Kotlin (`../language/types-and-checking.md`, warning-free output). A `Let` with no initializer is written with the mutable form on TypeScript, because TypeScript cannot declare a `const` without a value.
 6. `repr` is `View` on a local whose value the ownership pass made a view (`../language/values-and-ownership.md`, section 9.8) and whose value is `m.get(k)`, `m.get(k)!` or `x ?? d` with `x` an alias. Only the Rust printer reads it: the local holds a reference (`../targets/rust.md`, row 192 of section 13), and a reference into module state has the guard of section 7.5, rule 6, there. A local that names an entry of a shared local has `Plain`, because Rust holds no borrow of a cell in a name.
 7. `repr` is `Parts` on the root of a view, and `Copied` on a view, on a name of a `match` arm or on the variable of a loop, by CD-ownership-49 (`../language/values-and-ownership.md`, section 9.8). Only the Rust printer reads them. The dump prints them as `parts` and `copied`.
+8. `repr` is `Position` only on a local that step 21 of section 11.3 makes for Kotlin. The dump prints it as `position`.
 
 ### 4.7 Statements
 
@@ -1206,6 +1209,8 @@ pub enum Step {
 pub struct IndexCheck {
     /// The element type is optional or a type parameter: TypeScript tests the length (ERR4).
     pub elem_may_be_null: bool,
+    /// The same index of the same list passed its check just before (section 11.3, step 21).
+    pub passed: bool,
 }
 
 /// The context of a read and the decision of a store (section 6.2).
@@ -1417,7 +1422,7 @@ The marks of a local stand after its type where the local is declared: `#cell`, 
 | --- | --- |
 | `Lit` | the Canoa literal; a `float` always holds `.` or an exponent; a `bigint` ends with `n`; a negative value keeps its sign (`-7`, `-0.0`) |
 | `Use` | the place; `move <place>`, `alias <place>`, `share <place>`, `copy(<reason>) <place>` for a store; the reasons are the codes of `../language/values-and-ownership.md`, section 11.2 (`used-later`, `cannot-move`, `changes-while-viewed`, `param-stored`, `shared-across-call`, `copy-in-out`, `capture`, `frozen-capture`, `swift-payload`, `boundary`) and `unproved` |
-| a place | the root, then each step: `.<field>`, `.<n>` for a tuple element, `.<V>.<field>` for a payload field, `[<expr>]` (`[<expr> #len]` when `elem_may_be_null`), `.entry(<expr>)`, `!` (`!#proved`) |
+| a place | the root, then each step: `.<field>`, `.<n>` for a tuple element, `.<V>.<field>` for a payload field, `[<expr>]` (`[<expr> #len]` when `elem_may_be_null`, `#passed` when `passed`), `.entry(<expr>)`, `!` (`!#proved`) |
 | `Call` | `<fn>(<args>)` for an item; `@<key>(<args>)` for an intrinsic; `$<op>(<args>)` for an operation of the compiler; `<kind>[<T>](<args>)` for a hidden derived function; `call(<expr>)(<args>)` for a function value; type arguments in `<...>` after the callee; hidden arguments after `;`: `f(x; copy: cn_copy_Entry)`; an `&` argument is `&<place>`, followed by `#copy-in-out` when it has that pass; a left-out argument is `default(<func>)`; the marks `#append`, `#consuming`, `#fit`, the marks of `mark`, `#scratch(...)` and `#ts-json(<path>)` after the call; a call whose `how` is `Store(..)` starts with its store mark, as a `Use` does: `alias @array.at(items, 0)`, `copy(param-stored) @array.at(items, 0)` |
 | `Unary`, `Binary` | the Canoa operator, with the marks after the node: `a * b #In32 #non-negative #scratch(t: cn_t1)`; `in_index` is `#in-index` when it is true |
 | `And`, `Or`, `Coalesce`, `Cond` | `a && b`, `a \|\| b`, `a ?? b`, `c ? a : b` |
@@ -2899,6 +2904,9 @@ A unit test asserts that `caps(t).target == t` for each target, and that each fi
     - A copy reaches the type: a `copy` mark or a spread of a list, a map or a set with the type inside, or a `copy` of one value of the type or around it when the class is owned. A part that moves out of a record with `rust_shared` counts as such a copy.
     - That copy can run many times. It stands in a loop, or in a function that a loop, a function value or another module calls, directly or through other functions. A body that ends with a `return` leaves its loop, so it runs one time for each call. A count costs one allocation for each new value, and a program that makes many values and copies one of them would lose.
     A record gets `rust_lists` when a list field of it goes by a `copy` into a list field of another such record, or comes from one. The temporary between the two fields goes away.
+21. **The index work of a loop**, on TypeScript and Kotlin, after step 17, with ownership on (CD-ir-61). LLVM does the same by itself for Rust and Swift.
+    - **One check for `c[i] += v`.** An `Assign` stores to `c[i]`, where `c` is a whole local and `i` is a local or a literal. The same place is the first thing that the value reads, or the first thing that a `Let` before the `Assign` reads. Between that read and the store stand only `Let` statements, and nothing there calls a function, changes a value or has an effect; it may trap. So `c` has the same length at the store, and the store does not check `i` again (`IndexCheck::passed`). TypeScript checks in the read. Kotlin checks before it, in the `Let` of a new local with `LocalRepr::Position(c)`, which the read and the store use.
+    - **A product that a loop does not change.** A `*` on `int` with a mark other than `Checked`, whose operands are literals or whole locals that never change and that stand before the loop, goes into a temporary before the loop. It never traps, so a loop with no round only computes it for nothing. Equal products of one loop share the temporary. The inner loop comes first, so a product goes out of each loop that does not change it.
 
 The rules of step 12:
 
@@ -3496,6 +3504,7 @@ The target chapters give the text. This table gives what each mark selects.
 | `LocalRepr::Builder` | | a `String` written with `push_str` | a `CnWriter` | a `StringBuilder` |
 | `OpMark`, `Call::fit_test`, `Scratch` | the forms of `../language/numbers-and-text.md`, section 6, with the scratch locals | the same forms | the same forms | the same forms |
 | `IndexCheck::elem_may_be_null` | the test against the length (ERR4) | | | |
+| `IndexCheck::passed` | no test in the store | | | the `Int` of the `Position` local |
 | `Call::append`, `Template::append` | | a call of the append form with the buffer | the same | the same |
 | `Func::isolation` | | | `@MainActor`, `nonisolated`, `nonisolated(nonsending)` | |
 | `FnType::kept` | | `Rc<dyn Fn>`; an argument whose `FnType` is kept, at a parameter whose `FnType` is not kept, prints `&*e`, for a place and for a temporary, and `&mut &*e` at a `&mut dyn FnMut` parameter; a place whose `FnType` is not kept (an own only-called parameter) prints `&mut x`, and `&mut *x` when its own function has `recursive` true, at both kinds of parameter | `@escaping @MainActor` | |
@@ -3820,6 +3829,7 @@ export fn sell(&items: Item[], read at: int?, read k: int): string {
 | CD-ir-58 | On TypeScript and Kotlin a private record type that no code in the file changes has the class shared heap after `legalize`; `--ownership=off` keeps the copies. A program with a state and a view of it spent most of its time and memory on copies of lists that nothing writes | 11.3 |
 | CD-ir-59 | The arms of a labeled `match` return the result where the function returns it, and a subject that is a variable that never changes has no second name | 11.3 |
 | CD-ir-60 | A private record that repeated code copies and that no code changes is an `Rc` of its fields on Rust, and its list fields can be an `Rc` too. A copy was a deep clone: `reducer-history` took 28.8 ms and 80 MB, and takes 0.9 ms and 6 MB. A count for each copied record made a program that builds a million records and copies one of them 37% slower, so only a copy in repeated code counts | 11.3 |
+| CD-ir-61 | On TypeScript and Kotlin, `c[i] += v` checks its index one time, and a product that a loop does not change stands before the loop. No JIT did either: `matmul` takes 0.6 of the time on Node, 0.8 on Bun and, with the index functions of Kotlin (CD-numtext-12 stays), 0.46 on the JVM. Two forms of each loop, one with no check, gave nothing more on Node and little on the JVM, for twice the code | 11.3 |
 
 ### 15.2 Problems in the decisions
 

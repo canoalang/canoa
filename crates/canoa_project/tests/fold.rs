@@ -47,6 +47,10 @@ fn emit_source(source: &str, target: Target, ownership: bool) -> String {
             r#"{"src":"src","targets":{"swift":{"module":"M"}}}"#,
             "main.cn.swift",
         ),
+        Target::Kotlin => (
+            r#"{"src":"src","targets":{"kotlin":{"package":"m","platform":"jvm"}}}"#,
+            "main.kt",
+        ),
         _ => (r#"{"src":"src","targets":{"rust":{}}}"#, "main.cn.rs"),
     };
     let mut workspace = Workspace::new(1);
@@ -203,4 +207,52 @@ fn rust_counts_only_the_records_that_repeated_code_copies() {
     has(&rust, "struct Row {");
     let plain = emit_source(COPIED, Target::Rust, false);
     assert!(!plain.contains("cn_fields_"), "{plain}");
+}
+
+const LOOPS: &str = "fn add(&c: float[], b: float[], n: int) {
+  for (const i of 0..<n) {
+    for (const j of 0..<n) { c[i * n + j] += b[i * n + j] }
+  }
+}
+fn pop(&xs: int[]): int {
+  xs.pop()
+  return 1
+}
+fn changed(&xs: int[], n: int) {
+  let step = n
+  for (const i of 0..<n) {
+    xs[i] += pop(&xs)
+    step += 1
+    print(xs[i * step])
+  }
+}
+export fn main() {
+  let c = [1.0]
+  add(&c, [2.0], 1)
+  let xs = [0, 1]
+  changed(&xs, 1)
+  print(c)
+}
+";
+
+#[test]
+fn a_loop_does_its_index_work_one_time() {
+    let ts = emit_source(LOOPS, Target::Ts, true);
+    let (add, rest) = ts.split_once("function pop").expect("two functions");
+    assert_eq!(add.matches("(i * n)").count(), 1, "{add}");
+    assert!(add.find("(i * n)") < add.find("let j"), "{add}");
+    assert_eq!(add.matches("cn_indexTrap()").count(), 2, "{add}");
+    // The value changes the list, and the loop changes `step`.
+    assert!(rest.contains("< xs.length ?"), "{rest}");
+    assert!(rest.find("step + 1") < rest.find("i * step"), "{rest}");
+
+    let kotlin = emit_source(LOOPS, Target::Kotlin, true);
+    let (add, _) = kotlin.split_once("fun pop").expect("two functions");
+    assert_eq!(add.matches("cnIdxMul(i, n)").count(), 1, "{add}");
+    assert_eq!(add.matches("cnIndex(").count(), 2, "{add}");
+
+    let plain = emit_source(LOOPS, Target::Ts, false);
+    let (add, _) = plain.split_once("function pop").expect("two functions");
+    assert_eq!(add.matches(" * n)").count(), 2, "{add}");
+    assert!(add.contains("< c.length ?"), "{add}");
 }

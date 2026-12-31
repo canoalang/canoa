@@ -1688,6 +1688,8 @@ pub enum LocalRepr {
     /// program changes another part of the same box. No pattern of Rust goes through a box, so Rust copies the part
     /// there. The other targets print a plain local.
     Copied,
+    /// An index of the list, which the declaration checks: a Kotlin `Int`. Only `legalize` for Kotlin writes it.
+    Position(LocalId),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -2680,6 +2682,8 @@ impl Step {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct IndexCheck {
     pub elem_may_be_null: bool,
+    /// The same index of the same list passed its check just before (TypeScript and Kotlin): the store of `c[i] += v`.
+    pub passed: bool,
 }
 
 impl Place {

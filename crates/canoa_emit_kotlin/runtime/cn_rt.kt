@@ -66,11 +66,16 @@ fun <T> cnAt(values: List<T>, index: Long): T? {
     return if (position >= 0L && position < values.size.toLong()) values[position.toInt()] else null
 }
 
-/** An array index is checked as a Long before conversion to a native Int. */
-fun cnIndex(index: Long, count: Int): Int {
-    if (index < 0L || index >= count.toLong()) cnTrap("index out of range")
-    return index.toInt()
-}
+/**
+ * An array index is checked as a Long before conversion to a native Int. HotSpot takes `checkIndex` out of a loop, and
+ * a test written by hand stays in it.
+ */
+fun cnIndex(index: Long, count: Int): Int =
+    try {
+        java.util.Objects.checkIndex(index, count.toLong()).toInt()
+    } catch (e: IndexOutOfBoundsException) {
+        cnTrap("index out of range")
+    }
 
 fun cnIndex(index: Int, count: Int): Int {
     if (index < 0 || index >= count) cnTrap("index out of range")
@@ -512,19 +517,12 @@ fun cnIntPow(a: Long, b: Long): Long {
 }
 
 /**
- * `+` in index position with the proof `Index`: only the 64-bit word is tested (section 3.3.7). No operand is
- * negative, so a sum leaves the word only as a negative number, and the JIT joins this test with the bounds check.
+ * `*` in index position with the proof `Index` (section 3.3.7). No operand is negative. A product above each length
+ * becomes 2^31, which the bounds check still rejects, so this function never traps and a `+` above it needs no test.
  */
-fun cnIdxAdd(a: Long, b: Long): Long {
-    val r = a + b
-    if (r < 0L) cnTrap("index out of range")
-    return r
-}
-
 fun cnIdxMul(a: Long, b: Long): Long {
     val r = a * b
-    if (Math.multiplyHigh(a, b) != (r shr 63)) cnTrap("index out of range")
-    return r
+    return if (Math.multiplyHigh(a, b) != 0L || r ushr 31 != 0L) 1L shl 31 else r
 }
 
 /** Checked `+` in index position: `cnIntAdd` with the trap `index out of range`. */

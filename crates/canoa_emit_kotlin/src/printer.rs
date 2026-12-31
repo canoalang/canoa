@@ -815,7 +815,9 @@ fn int_form(op: BinOp, mark: OpMark) -> Form {
         Proof::NoCheck | Proof::In32 | Proof::In53 => Form::Paren(word(op), at),
     };
     match op {
-        BinOp::Add => checked("cnIntAdd", "cnIdxAdd", "cnIdxCheckedAdd", ADDITIVE),
+        // ponytail: a sum of more than 1,000 terms near 2^53 would leave 64 bits; `cnIdxAdd` had a test for it.
+        BinOp::Add if mark.proof == Proof::Index => Form::Paren("+", ADDITIVE),
+        BinOp::Add => checked("cnIntAdd", "", "cnIdxCheckedAdd", ADDITIVE),
         BinOp::Sub => checked("cnIntSub", "cnIntSub", "cnIntSub", ADDITIVE),
         BinOp::Mul => checked("cnIntMul", "cnIdxMul", "cnIdxCheckedMul", MULTIPLICATIVE),
         BinOp::Div => Form::Quotient,
@@ -2125,6 +2127,14 @@ impl Printer<'_> {
                 {
                     fx.class_temps.borrow_mut().push(*id);
                 }
+                if let (canoa_ir::LocalRepr::Position(list), Some(init)) = (local.repr, init) {
+                    let list = spell(&fx.locals[list].name);
+                    let index = self.index_text(fx, init);
+                    return w.text(&format!(
+                        "val {}: Int = cnIndex({index}, {list}.size)",
+                        spell(&local.name)
+                    ));
+                }
                 let class = self.local_class(fx, *id);
                 w.text(&format!(
                     "{} {}: {}",
@@ -2505,7 +2515,7 @@ impl Printer<'_> {
             AssignOp::Div => BinOp::Div,
         });
         // A write of an element of a list class: `xs.setAt(cnIndex(i, xs.size), v)` (section 15.4).
-        if let [steps @ .., canoa_ir::Step::Index { index, .. }] = place.steps.as_slice()
+        if let [steps @ .., canoa_ir::Step::Index { index, check }] = place.steps.as_slice()
             && self.cheap_class(fx, place.root, steps).is_some()
         {
             let list = Place {
@@ -2514,7 +2524,10 @@ impl Printer<'_> {
             };
             let name = self.access(fx, &list, false);
             let index = self.index_text(fx, index);
-            w.text(&format!("{name}.setAt(cnIndex({index}, {name}.size), "));
+            match check.passed {
+                true => w.text(&format!("{name}.setAt({index}, ")),
+                false => w.text(&format!("{name}.setAt(cnIndex({index}, {name}.size), ")),
+            }
             match op {
                 Some(op) => self.binary(w, fx, op, Opd::Place(place, ty), Opd::Expr(value), mark),
                 None => self.value(w, fx, value, self.ty(ty)),
@@ -2777,11 +2790,16 @@ impl Printer<'_> {
                     text.push_str(&format!(".v{index}"));
                     ty = self.ir.projected_type(ty, std::slice::from_ref(step));
                 }
-                canoa_ir::Step::Index { index, .. } => {
+                canoa_ir::Step::Index { index, check } => {
                     let index_text = self.index_text(fx, index);
-                    if read
-                        && (self.cheap_class(fx, place.root, &place.steps[..position])).is_some()
-                    {
+                    let class =
+                        (self.cheap_class(fx, place.root, &place.steps[..position])).is_some();
+                    if check.passed {
+                        text = match class && read {
+                            true => format!("{text}.getAt({index_text})"),
+                            false => format!("{text}[{index_text}]"),
+                        };
+                    } else if read && class {
                         // A read of an element of a list class (section 15.4).
                         text = format!("{text}.getAt(cnIndex({index_text}, {text}.size))");
                     } else if (read || position + 1 < place.steps.len())

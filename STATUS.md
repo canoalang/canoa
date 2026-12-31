@@ -24,7 +24,7 @@ the path of a release build of `canoa`.
 | npm packages, six platforms | `.github/workflows/packages.yml` ([run 51044588271](https://github.com/canoalang/canoa/actions/runs/51044588271)) | on Linux, macOS and Windows, x64 and arm64, npm chooses the package of the machine from a local registry; `npm create canoa` and `canoa check` pass; a missing package and a wrong version stop with status 2 |
 | The four targets on Linux, macOS and Windows, and WebAssembly | `.github/workflows/ci.yml` ([run 52100595770](https://github.com/canoalang/canoa/actions/runs/52100595770), commit `f702225`) | all jobs pass |
 | The Swift example and an app on macOS | `.github/workflows/xcode.yml` ([run 51516833464](https://github.com/canoalang/canoa/actions/runs/51516833464), commit `1fda50d`) | Xcode 27.2 builds the app of `canoa new --ios`, also after a change of a body, of a signature and of the package |
-| Speed and memory | the five commands of [RESULTS.md](benchmarks/RESULTS.md) | 84 of 85 ratios inside their limits, every limit of the compiler, L3 inside 1.2, the load test up to 1.26; no gate evidence |
+| Speed and memory | the five commands of [RESULTS.md](benchmarks/RESULTS.md) | 84 of 85 ratios inside their limits on the Linux computer (2026-12-26) and 78 of 85 on a Mac (2026-12-31), every limit of the compiler, L3 inside 1.2, the load test up to 1.26; no gate evidence |
 
 **The file watches.** Another program held all file watches of the computer during the last run. So one test of `canoa_host`
 and the scripts `test_watch.py`, `test_packages.py` and `test_typescript_cli.py` could not finish here on the last commit. They
@@ -35,8 +35,9 @@ passed in the CI of `f702225`. The changes after it do not touch the watch code.
 
 | Open item | Cards | Needs |
 | --- | --- | --- |
-| `render` on Kotlin takes 1.27 times the time and 1.33 times the memory of the reference; the limit is 1.1 ([RESULTS.md](benchmarks/RESULTS.md)) | M5-11 | the owner: accept, or work on the runtime |
+| `render` on Kotlin takes 1.27 times the time and 1.33 times the memory of the reference on the Linux computer of 2026-12-26, and 0.87 and 1.04 times on a Mac; the limit is 1.1 ([RESULTS.md](benchmarks/RESULTS.md)) | M5-11 | the owner: accept, or work on the runtime |
 | 6 or 7 of the 35 series of the linear-time contract miss 1.10, the highest with 1.25 | M2-16, and M6-06 for the gate of M2 | the owner (O25). The 1.25 is the allocator, not the compiler (testing 12.7) |
+| On a Mac, `derived-list` on Rust takes 1.67 times the time of the reference (limit 1.5), and `state-machine` on Kotlin 1.35 times (limit 1.1) ([RESULTS.md](benchmarks/RESULTS.md)) | M5-11 | work on the generated code |
 | The load test, which pins no cores, gives up to 1.26 against 1.2 | M5-11 | a run on a machine that the gate accepts |
 | `numeric-loop-int`, `matmul`, the `i32` and `i64` loops and L3 are inside their limits here, on a host that the gate does not accept | M2-17, M3-01, M5-01 | a quiet run with the governor `performance` (testing 12.4) |
 | The Swift form of `text-scan` | M5-11 | the owner (C19) |

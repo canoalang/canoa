@@ -1,12 +1,17 @@
-# The last complete run
+# The last complete runs
 
-2026-12-26, commit `f5f036da`, on the computer of the owner, which the owner chose for this run: Intel Core
-i9-10850K, 20 cores, Linux 7.3.0-23-generic x86_64, power profile `performance`. The programs run on 14 of the cores.
+The workloads ran on 2026-12-31 and the compiler and the server on 2026-12-26, on two computers of the owner. **This is
+not gate evidence** (testing 12.4): `ci/gate_steps.py` refuses both hosts.
 
-**This is not gate evidence** (testing 12.4): the driver `intel_pstate` kept the governor at `powersave`, and the
-profile changes only its energy preference, to `performance`. No other builds or tests ran during the measurements; the
-load average at the start of each part was 1.0 to 2.3, and 9 at the start of the TypeScript part. The generated program
-and the reference run in alternation, so the ratios suffer less than the times. `ci/gate_steps.py` refuses this host.
+| Part | Date, commit | Computer |
+| --- | --- | --- |
+| Workloads | 2026-12-31, `818da6af`; `recount` and `text-scan` on Rust, `e953b1d1` | Apple M5 Pro, 15 cores, macOS 27.3.1 |
+| Compiler, server | 2026-12-26, `f5f036da` | Intel Core i9-10850K, 20 cores, Linux 7.3.0-23-generic x86_64, power profile `performance`; the programs run on 14 of the cores |
+
+On the Mac no other builds or tests ran during the measurements, but the desktop was in use: the load average was 4 to 5.
+On the Linux computer the driver `intel_pstate` kept the governor at `powersave`, and the profile changes only its energy
+preference, to `performance`; the load average at the start of each part was 1.0 to 2.3. The generated program and the
+reference run in alternation, so the ratios suffer less than the times.
 
 ```sh
 cargo bench -p canoa_project --bench compiler
@@ -16,50 +21,72 @@ CANOA_BINARY=target/release/canoa CPUS_SERVER=2 CPUS_CLIENT=4-9 labs/rust-server
 ./ci/load-test.sh
 ```
 
-The work folder is on the disk: Bun takes 5 MB more for a program in `tmpfs`.
+The work folder is on the disk: Bun takes 5 MB more for a program in `tmpfs`. The Mac has no GNU time, so a small program
+with the name `gtime` gave the peak memory of `wait4`, the number that `/usr/bin/time -l` prints.
 
 ## Workloads
 
 Each cell is time / memory, as a ratio to the hand-written program. A number above its limit is **bold**. The limit is
-that of TypeScript / Rust / Swift / Kotlin. 84 of 85 measurements with a limit are inside it in time and memory; on
-2026-12-22 they were 47.
+that of TypeScript / Rust / Swift / Kotlin. 78 of 85 measurements with a limit are inside it in time and memory. The run of
+2026-12-26 had 84, on the Linux computer: its ratios do not compare with these.
 
 | Workload | Limit | Node | Bun | Rust | Swift | Kotlin |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| cache-hit-part | none | 1.35 / 1.04 | 1.23 / 0.90 | 4.00 / 1.08 | 1.06 / 1.03 | 1.95 / 1.62 |
-| derived-list | 1.5 / 1.5 / 1.5 / 1.5 | 1.05 / 1.01 | 1.06 / 1.02 | 1.25 / 1.01 | 0.70 / 1.05 | 0.86 / 1.14 |
-| json-decode | 1.5 / 1.5 / 1.5 / 1.5 | 1.31 / 0.98 | 1.19 / 0.96 | 0.70 / 1.00 | 0.66 / 1.20 | 1.29 / 1.03 |
-| json-encode | 1.3 / 1.3 / 1.3 / 1.3 | 1.01 / 1.02 | 1.23 / 1.02 | 0.81 / 1.01 | 0.76 / 1.08 | 0.91 / 1.10 |
-| map-cache | 1.5 / 1.5 / 1.5 / 1.5 | 0.86 / 1.05 | 1.02 / 1.08 | 0.63 / 0.97 | 1.24 / 1.03 | 1.08 / 0.98 |
-| matmul | 2 / 2 / 2 / 4 | 1.78 / 1.01 | 1.54 / 0.95 | 1.06 / 1.06 | 0.83 / 1.00 | 3.34 / 1.53 |
-| module-state | 1.2 / 1.5 / 1.5 / 1.2 | 1.02 / 1.06 | 0.76 / 1.13 | 1.25 / 1.03 | 1.46 / 1.03 | 1.10 / 0.96 |
-| numeric-loop-float | 1.1 / 1.1 / 1.1 / 1.1 | 0.94 / 1.04 | 1.00 / 1.07 | 1.00 / 1.02 | 1.00 / 0.99 | 0.99 / 1.03 |
-| numeric-loop-i32 | 1.1 / 1.1 / 1.1 / 1.1 | 1.01 / 1.04 | 1.00 / 1.10 | 1.00 / 1.01 | 1.00 / 1.01 | 0.99 / 1.03 |
-| numeric-loop-i64 | 1.1 / 1.1 / 1.1 / 1.1 | 1.00 / 1.03 | 0.98 / 1.05 | 1.00 / 1.01 | 1.00 / 0.99 | 0.87 / 1.02 |
-| numeric-loop-int | 2 / 2 / 2 / 2.2 | 1.11 / 1.07 | 1.02 / 1.12 | 1.00 / 0.95 | 0.97 / 0.99 | 1.01 / 1.03 |
-| recount | 1.5 / 1.5 / 1.5 / 1.5 | 1.01 / 1.04 | 1.01 / 1.10 | 1.34 / 1.02 | 0.93 / 1.05 | 1.40 / 1.03 |
-| reducer-history | none | 6.05 / 2.32 | 4.64 / 2.43 | 20.49 / 14.95 | 1.05 / 1.02 | 4.15 / 2.52 |
-| reducer-immutable | 1.2 / 1.2 / 1.2 / 1.2 | 0.53 / 1.15 | 1.06 / 1.11 | 0.65 / 1.00 | 0.98 / 1.03 | 1.00 / 0.98 |
-| reducer-in-place | 1.1 / 1.1 / 1.1 / 1.1 | 0.99 / 1.04 | 0.71 / 1.04 | 0.93 / 1.00 | 1.00 / 1.07 | 0.98 / 0.85 |
-| render | 1.4 / 1.2 / 1.4 / 1.1 | 0.54 / 0.81 | 1.10 / 1.04 | 0.75 / 1.00 | 0.94 / 1.07 | **1.27** / **1.33** |
-| state-machine | 1.1 / 1.1 / 1.1 / 1.1 | 0.79 / 1.05 | 1.07 / 1.05 | 0.64 / 1.06 | 0.96 / 1.04 | 0.98 / 1.04 |
-| text-scan | 1.5 / 1.5 / 1.5 / 1.5 | 0.90 / 1.04 | 1.02 / 1.10 | 1.42 / 1.07 | 0.86 / 1.04 | 1.06 / 0.99 |
-| tree-leaves | 1.5 / 1.5 / 1.5 / 1.5 | 1.19 / 1.05 | 1.34 / 1.09 | 0.97 / 1.00 | 1.20 / 0.95 | 1.06 / 1.01 |
-| view-model | none | 4.26 / 1.05 | 1.77 / 1.19 | 27.33 / 1.01 | 3.93 / 1.03 | 8.45 / 4.00 |
+| cache-hit-part | none | 0.98 / 1.03 | 1.14 / 0.91 | 6.95 / 1.07 | 1.04 / 1.10 | 2.13 / 2.29 |
+| derived-list | 1.5 / 1.5 / 1.5 / 1.5 | 0.88 / 0.98 | 1.13 / 1.01 | **1.67** / 1.12 | 1.23 / **1.83** | 0.96 / 1.03 |
+| json-decode | 1.5 / 1.5 / 1.5 / 1.5 | 1.27 / 0.90 | 1.39 / 1.18 | 0.59 / 1.01 | 0.54 / 1.26 | 1.17 / 1.03 |
+| json-encode | 1.3 / 1.3 / 1.3 / 1.3 | 1.07 / 1.02 | 1.18 / 1.03 | 0.67 / 1.07 | 0.72 / **1.34** | 1.08 / 1.15 |
+| map-cache | 1.5 / 1.5 / 1.5 / 1.5 | 0.79 / 1.04 | 1.11 / 1.09 | 0.82 / 1.03 | 0.97 / 1.12 | 0.92 / 1.03 |
+| matmul | 2 / 2 / 2 / 4 | 1.20 / 1.04 | 1.86 / 1.03 | 1.00 / 1.16 | 1.24 / 1.06 | 1.62 / 1.66 |
+| module-state | 1.2 / 1.5 / 1.5 / 1.2 | 0.59 / 1.06 | 0.47 / 1.11 | 1.13 / 1.03 | 1.27 / 1.09 | 1.19 / 0.95 |
+| numeric-loop-float | 1.1 / 1.1 / 1.1 / 1.1 | 1.01 / 1.04 | 1.01 / 1.09 | 1.00 / 1.03 | 1.00 / 1.03 | 1.01 / 1.06 |
+| numeric-loop-i32 | 1.1 / 1.1 / 1.1 / 1.1 | 1.00 / 1.04 | 1.00 / 1.09 | 1.00 / 1.02 | 1.00 / 1.03 | 1.02 / 1.05 |
+| numeric-loop-i64 | 1.1 / 1.1 / 1.1 / 1.1 | 1.02 / 1.04 | 1.00 / 1.05 | 1.01 / 1.03 | 1.00 / 1.02 | 1.05 / 1.05 |
+| numeric-loop-int | 2 / 2 / 2 / 2.2 | 0.56 / 1.06 | 0.56 / 1.11 | 1.00 / 1.02 | 1.06 / 1.05 | 0.91 / 1.06 |
+| recount | 1.5 / 1.5 / 1.5 / 1.5 | 1.00 / 1.04 | 1.01 / 1.08 | 1.19 / 1.06 | 1.16 / 1.18 | 1.28 / 1.04 |
+| reducer-history | none | 1.63 / 1.14 | 1.26 / 1.15 | 0.91 / 0.92 | 1.01 / 1.01 | 1.66 / 0.96 |
+| reducer-immutable | 1.2 / 1.2 / 1.2 / 1.2 | 0.52 / 1.14 | 1.05 / 1.12 | 0.39 / 1.10 | 1.05 / 1.08 | 0.63 / 0.98 |
+| reducer-in-place | 1.1 / 1.1 / 1.1 / 1.1 | 0.49 / 1.03 | 0.48 / 1.04 | 1.06 / 1.10 | 0.99 / **1.14** | 0.72 / 0.69 |
+| render | 1.4 / 1.2 / 1.4 / 1.1 | 0.58 / 0.82 | 0.94 / 1.01 | 0.72 / 1.02 | 1.06 / 1.04 | 0.87 / 1.04 |
+| state-machine | 1.1 / 1.1 / 1.1 / 1.1 | 0.64 / 1.04 | **1.12** / 1.06 | **1.29** / 1.04 | 0.82 / 1.08 | **1.35** / 1.02 |
+| text-scan | 1.5 / 1.5 / 1.5 / 1.5 | 0.79 / 1.04 | 0.84 / 1.09 | 1.20 / 1.11 | 0.83 / 1.12 | 1.11 / 0.99 |
+| tree-leaves | 1.5 / 1.5 / 1.5 / 1.5 | 0.90 / 1.09 | 1.04 / 1.10 | 1.02 / 1.01 | 0.91 / 0.89 | 0.64 / 1.00 |
+| view-model | none | 0.92 / 1.04 | 0.64 / 1.12 | 4.27 / 1.06 | 1.53 / 1.03 | 0.86 / 0.92 |
 
-**The miss is `render` on Kotlin** (limit 1.1). Two more runs of it on the same day gave 1.30 / 1.33 and 1.29 / 1.33; on
-2026-12-24 it was 1.21 / 1.15 with the same generated program. The memory is the heap that the JVM takes: that of the
-reference went from 189 to 176 MB between the two days, and that of the program from 218 to 233 MB. The limit is a
-question to the owner.
+**No change of the compiler since 2026-12-26 made these misses.** The compiler of that day gives them on the Mac too, so
+the computer and its tools make the difference to the Linux run. The six workloads with a miss ran again on the
+same day, with this compiler and with that of the run of 2026-12-26 (`f5f036da`). Each cell is time / memory in the run of
+`818da6af`, in the second run and with the older compiler:
 
-`numeric-loop-i32` on Bun is at its memory limit: it took 1.087 to 1.102 in the runs of this week.
+| Miss | First run | Again | Older compiler |
+| --- | ---: | ---: | ---: |
+| derived-list, Rust | 1.67 / 1.12 | 1.91 / 1.12 | 1.84 / 1.13 |
+| derived-list, Swift | 1.23 / 1.83 | 1.32 / 1.83 | 1.26 / 1.83 |
+| json-encode, Swift | 0.72 / 1.34 | 0.74 / 1.34 | 0.70 / 1.34 |
+| recount, Rust | 2.50 / 1.06 | 2.48 / 1.06 | 2.51 / 1.06 |
+| reducer-in-place, Swift | 0.99 / 1.14 | 1.00 / 1.13 | 1.00 / 1.13 |
+| state-machine, Bun | 1.12 / 1.06 | 1.06 / 1.06 | 1.16 / 1.06 |
+| state-machine, Kotlin | 1.35 / 1.02 | 1.56 / 1.05 | 1.54 / 1.04 |
+| state-machine, Rust | 1.29 / 1.04 | 1.16 / 1.04 | 1.11 / 1.04 |
+| text-scan, Rust | 2.22 / 1.10 | 2.27 / 1.11 | 2.22 / 1.11 |
 
-The three workloads with no limit show what immutable data costs (VAL11): `reducer-history` and `view-model` copy where the
-reference shares.
+- `recount` and `text-scan` on Rust are inside the limit since `e953b1d1` (CD-rust-47, CD-rust-48): 14 against 11 ms and
+  102 against 85 ms. The table holds these runs.
+- `derived-list` on Rust still needs work: 8 against 5 ms.
+- `state-machine` on Kotlin takes 21 against 15 ms, in each run. On the native targets and Bun it takes 1 to 3 ms, too
+  little for a limit of 1.1 on this computer. The second run on Node gave no ratio.
+- `derived-list` and `json-encode` on Swift are above the limit in memory only: 36 against 19 MB and 76 against 57 MB.
+- `reducer-in-place` on Swift is 0.6 MB above its reference of 4.6 MB.
+
+`render` on Kotlin, the miss of 2026-12-26 (1.27 / 1.33 on the Linux computer), is inside its limit here.
+
+The three workloads with no limit show what immutable data costs (VAL11). The highest are on Rust, where the program copies
+and the reference shares: `cache-hit-part` with 6.95 times the time and `view-model` with 4.27 times.
 
 ## Compiler
 
-A generated project of 100,000 lines in 500 modules, 8 threads (testing 12.6). Each value is inside its limit.
+The run of 2026-12-26 on the Linux computer. A generated project of 100,000 lines in 500 modules, 8 threads (testing
+12.6). Each value is inside its limit.
 
 | Measure | Result | Limit |
 | --- | ---: | ---: |
@@ -81,7 +108,7 @@ the data (testing 12.7, the measured note; O25).
 
 ## Server
 
-The median throughput of the hand-written handler divided by that of the Canoa server. The limit is 1.2.
+The run of 2026-12-26 on the Linux computer. The median throughput of the hand-written handler divided by that of the Canoa server. The limit is 1.2.
 
 | Kind | L3 (`labs/rust-server/results/run-4.txt`) | Load test, two runs |
 | --- | ---: | ---: |

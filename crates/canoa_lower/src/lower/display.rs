@@ -539,6 +539,7 @@ impl Module<'_> {
             i::Step::Index {
                 index: Box::new(read(counter, i::TypeId(3), o)),
                 check: i::IndexCheck {
+                    passed: false,
                     elem_may_be_null: matches!(
                         self.out.types[element],
                         i::Type::Optional(_) | i::Type::Param(_)
@@ -764,6 +765,7 @@ impl Module<'_> {
             i::Step::Index {
                 index: Box::new(read(counter, i::TypeId(3), o)),
                 check: i::IndexCheck {
+                    passed: false,
                     elem_may_be_null: false,
                 },
             },

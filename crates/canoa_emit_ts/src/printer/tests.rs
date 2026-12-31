@@ -2382,6 +2382,7 @@ fn projection_fragments_preserve_casts_assertions_and_index_maps_when_reused() {
             canoa_ir::Step::Index {
                 index: Box::new(index),
                 check: canoa_ir::IndexCheck {
+                    passed: false,
                     elem_may_be_null: true,
                 },
             },

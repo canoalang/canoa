@@ -770,6 +770,7 @@ fn deep_nested_index_write_stays_linear_and_avoids_exponential_expansion() {
         .map(|_| canoa_ir::Step::Index {
             index: Box::new(zero()),
             check: canoa_ir::IndexCheck {
+                passed: false,
                 elem_may_be_null: false,
             },
         })

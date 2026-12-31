@@ -172,6 +172,7 @@ impl Function<'_, '_> {
         let index_of = |this: &Self, local: i::LocalId| i::Step::Index {
             index: Box::new(this.read(local, origin)),
             check: i::IndexCheck {
+                passed: false,
                 elem_may_be_null: false,
             },
         };

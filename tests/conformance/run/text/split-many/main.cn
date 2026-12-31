@@ -1,0 +1,28 @@
+// The parts of a `split` that a local holds: up to eight stand in the value itself on Rust (rust.md, row 131), and
+// the text can have fewer, exactly eight or more.
+fn show(text: string) {
+  const parts = text.split(",")
+  let joined = ""
+  for (const part of parts) { joined += `<${part}>` }
+  print(`${parts.length} ${parts[0]} ${parts[parts.length - 1]} ${joined}`)
+}
+
+fn numbers(text: string) {
+  const parts = text.split(" ")
+  for (const part of parts) { print(`${part} ${int.parse(part)}`) }
+  print(parts[1])
+}
+
+export fn main() {
+  show("")
+  show("a")
+  show("a,b,c")
+  show("1,2,3,4,5,6,7")
+  show("1,2,3,4,5,6,7,8")
+  show("1,2,3,4,5,6,7,8,9")
+  show("é,ü,,ß,,,,,,z,")
+  numbers("0 -0 007 -12 +1 - 9007199254740991 9007199254740992 -9007199254740991 -9007199254740992 99999999999999999999 1x x1 1.0 --1 ٣")
+  const eight = "1,2,3,4,5,6,7,8".split(",")
+  print(eight[7])
+  print(eight[8])
+}

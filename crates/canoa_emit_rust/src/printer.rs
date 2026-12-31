@@ -3412,6 +3412,19 @@ impl<'a> Body<'a> {
                 body,
                 ..
             } => {
+                if *kind == canoa_ir::LoopKind::View
+                    && let Some((total, value)) = self.sum_loop(*id, over, body)
+                {
+                    let total = parts::bare(&self.place_mode(total, true)).to_owned();
+                    w.text(&self.rt("int_sum("));
+                    w.text(&format!("&mut {total}, "));
+                    self.expr(w, over, At::Operand, Want::Natural);
+                    let name = spell_local(&self.local(*id).name);
+                    w.text(&format!(".iter(), |{name}| "));
+                    self.expr(w, value, At::Any, Want::Owned);
+                    w.text(");");
+                    return;
+                }
                 if let (canoa_ir::LoopKind::Mut(_), ExprKind::Use { place, .. }) =
                     (kind, &over.kind)
                     && let Some(parts) = self.parts_of([place])
@@ -3452,7 +3465,7 @@ impl<'a> Body<'a> {
                     });
                 } else if *kind == canoa_ir::LoopKind::View {
                     self.expr(w, over, At::Operand, Want::Natural);
-                    // A `Vec<&str>` of `split` gives its parts, not references to them (row 131).
+                    // The `Parts` of a `split` give their parts, not references to them (row 131).
                     w.text(match self.split_list(over) {
                         true => ".iter().copied()",
                         false => ".iter()",
@@ -3498,6 +3511,92 @@ impl<'a> Body<'a> {
             }
             StmtKind::Scope(block) => self.block(w, block),
         }
+    }
+
+    /// `for (const x of xs) { total += x.f }` with a checked sum: `total`, and `x`, `x.f` or a part of it. `xs` and
+    /// `total` are locals or fields of them, so the loop runs no other code.
+    fn sum_loop<'b>(
+        &self,
+        element: LocalId,
+        over: &Expr,
+        body: &'b Block,
+    ) -> Option<(&'b Place, &'b Expr)> {
+        let fields = |value: &'b Expr| match &value.kind {
+            ExprKind::Use { place, .. } => Some(place).filter(|place| self.plain_fields(place)),
+            _ => None,
+        };
+        let (read, store) = match body.stmts.as_slice() {
+            [store] => (None, store),
+            [
+                Stmt {
+                    kind:
+                        StmtKind::Let {
+                            local,
+                            init: Some(init),
+                        },
+                    ..
+                },
+                store,
+            ] => (Some((*local, fields(init)?)), store),
+            _ => return None,
+        };
+        let StmtKind::Assign {
+            place: total,
+            op: None,
+            value,
+            ..
+        } = &store.kind
+        else {
+            return None;
+        };
+        let ExprKind::Binary {
+            op: BinOp::Add,
+            lhs,
+            rhs,
+            mark,
+            ..
+        } = &value.kind
+        else {
+            return None;
+        };
+        let first = match read {
+            Some((local, place)) if lhs.whole_local() == Some(local) => place,
+            Some(_) => return None,
+            None => fields(lhs)?,
+        };
+        let part = fields(rhs)?;
+        let listed = matches!(&over.kind, ExprKind::Use { place, .. } if self.plain_fields(place));
+        (self.m.ir.options.ownership
+            && mark.proof == canoa_ir::Proof::Checked
+            && !mark.in_index
+            && listed
+            && !self.split_list(over)
+            && matches!(self.ty(over.ty), Type::Array(_))
+            && [value.ty, rhs.ty]
+                .iter()
+                .all(|ty| self.ty(*ty) == &Type::Int)
+            && self.plain_fields(total)
+            && total.root == first.root
+            && total.steps.len() == first.steps.len()
+            && total
+                .steps
+                .iter()
+                .zip(&first.steps)
+                .all(|steps| match steps {
+                    (canoa_ir::Step::Field(a), canoa_ir::Step::Field(b)) => a == b,
+                    (canoa_ir::Step::Elem(a), canoa_ir::Step::Elem(b)) => a == b,
+                    _ => false,
+                })
+            && total.root != Root::Local(element)
+            && part.root == Root::Local(element))
+        .then_some((total, &**rhs))
+    }
+
+    /// A local that is no cell, or a field of one.
+    fn plain_fields(&self, place: &Place) -> bool {
+        matches!(place.root, Root::Local(local) if self.local(local).repr == canoa_ir::LocalRepr::Plain)
+            && (place.steps.iter())
+                .all(|step| matches!(step, canoa_ir::Step::Field(_) | canoa_ir::Step::Elem(_)))
     }
 
     /// The values of a range in the head of a loop (`targets/rust.md`, section 7).
@@ -6711,7 +6810,7 @@ impl<'a> Body<'a> {
         }
     }
 
-    /// `s.split(t)` with `&str` parts (row 131): the iterator, or with `collect` a `Vec<&str>`. `s` is a literal
+    /// `s.split(t)` with `&str` parts (row 131): the iterator, or with `collect` its `Parts`. `s` is a literal
     /// or a local, and a separator of one scalar is a `char`.
     fn split_view(&self, w: &mut CodeWriter, split: &Expr, collect: bool) {
         let ExprKind::Call(call) = &split.kind else {
@@ -6719,6 +6818,9 @@ impl<'a> Body<'a> {
         };
         let (s, t) = (arg(call, 0), arg(call, 1));
         w.mapped(split.origin, |w| {
+            if collect {
+                w.text(&self.rt("Parts::new("));
+            }
             match &t.kind {
                 ExprKind::Lit(Lit::Str(sep)) if !sep.is_empty() => {
                     self.expr(w, s, At::Operand, Want::Natural);
@@ -6737,7 +6839,7 @@ impl<'a> Body<'a> {
                 }
             }
             if collect {
-                w.text(".collect::<::std::vec::Vec<&str>>()");
+                w.text(")");
             }
         });
     }
