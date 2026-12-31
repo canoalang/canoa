@@ -8,8 +8,8 @@ use super::effects::{Effects, Table};
 pub(super) type NodeId = usize;
 
 /// One step of a path, without the index that an element access computes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Seg {
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(crate) enum Seg {
     Field(u32),
     Payload(u32, u32),
     Elem(u32),
@@ -31,8 +31,8 @@ impl Seg {
 }
 
 /// A place: the root and the path from it.
-#[derive(Clone, PartialEq, Debug)]
-pub(super) struct Path {
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct Path {
     pub root: Root,
     pub segs: Vec<Seg>,
 }
@@ -119,6 +119,12 @@ impl Path {
         self.root == whole.root
             && self.names() >= whole.names()
             && self.cut().zip(whole.cut()).all(|(a, b)| a == b)
+    }
+    /// Takes the last step that names a part away, and all after it. False for a whole root.
+    pub fn pop(&mut self) -> bool {
+        let last = (self.segs.iter()).rposition(|seg| !matches!(seg, Seg::Unwrap(_) | Seg::Cell));
+        self.segs.truncate(last.unwrap_or(0));
+        last.is_some()
     }
     pub fn is_root(&self) -> bool {
         self.segs.is_empty()

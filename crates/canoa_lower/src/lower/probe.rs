@@ -16,8 +16,15 @@
 //! loop changes in place; the plain form writes each element at once and the pass may write them at the end. So
 //! that binding has no probe in the body. After the pass, [`Module::expand_probes`]
 //! makes each mark one `$Probe("<func>", <line>, "<name>", <text>)` for each binding that was live there.
+//!
+//! A part of a value can move out while the other parts are still read: after `let xs = state.xs` the new owner
+//! changes the list that `state` still holds, and no code reads it there. So a point leaves out a binding when the
+//! code stores a part of it and no later code reads that part. [`Parts`] finds these parts in the plain IR, never
+//! in the decisions of the pass, so a part that moves too early still shows.
 use super::*;
+use crate::ownership::graph::{Path, Seg};
 use canoa_base::FxHashSet;
+use std::collections::hash_map::Entry;
 
 /// A mark: the function, the line of the statement, and the bindings live after it.
 pub(super) struct Point {
@@ -26,7 +33,82 @@ pub(super) struct Point {
     live: Vec<i::LocalId>,
 }
 
-type Live = FxHashSet<i::LocalId>;
+/// A later use of a place. With `own` the use needs only the storage of the place, as an assignment to a part of it.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct Need {
+    path: Path,
+    own: bool,
+}
+
+/// The later uses, each with the parts that every way to it assigns first.
+#[derive(Clone, Default, PartialEq)]
+struct Live(FxHashMap<Need, FxHashSet<Path>>);
+
+impl Live {
+    /// On two ways to one use, a part is assigned first only when both ways assign it.
+    fn add(&mut self, need: Need, set: FxHashSet<Path>) {
+        match self.0.entry(need) {
+            Entry::Vacant(entry) => {
+                entry.insert(set);
+            }
+            Entry::Occupied(mut entry) => {
+                let old = entry.get();
+                let both = |a: &FxHashSet<Path>, b: &FxHashSet<Path>| -> Vec<Path> {
+                    (a.iter().filter(|a| b.iter().any(|b| a.within(b))).cloned()).collect()
+                };
+                let mut kept = both(old, &set);
+                kept.extend(both(&set, old));
+                entry.insert(kept.into_iter().collect());
+            }
+        }
+    }
+
+    fn extend(&mut self, other: Live) {
+        for (need, set) in other.0 {
+            self.add(need, set);
+        }
+    }
+
+    fn need(&mut self, place: &i::Place) {
+        if let i::Root::Local(_) = place.root {
+            let path = Path::of(place);
+            self.add(Need { path, own: false }, FxHashSet::default());
+        }
+    }
+
+    /// The declaration of the local.
+    fn define(&mut self, local: i::LocalId) {
+        (self.0).retain(|need, _| need.path.root != i::Root::Local(local));
+    }
+
+    /// An assignment to the place, which uses the storage around it.
+    fn assign(&mut self, place: &i::Place) {
+        let i::Root::Local(_) = place.root else {
+            return;
+        };
+        let mut path = Path::of(place);
+        if !path.has_index() {
+            self.0.retain(|need, _| !need.path.within(&path));
+            for (need, set) in &mut self.0 {
+                if !need.own && path.within(&need.path) {
+                    set.insert(path.clone());
+                }
+            }
+        }
+        if path.pop() {
+            self.add(Need { path, own: true }, FxHashSet::default());
+        }
+    }
+
+    fn locals(&self) -> FxHashSet<i::LocalId> {
+        (self.0.keys())
+            .filter_map(|need| match need.path.root {
+                i::Root::Local(local) => Some(local),
+                _ => None,
+            })
+            .collect()
+    }
+}
 
 /// The start of the statement of the source that a statement of the IR belongs to.
 type Key = Option<u32>;
@@ -74,6 +156,7 @@ impl Module<'_> {
                 .map(|(_, local)| !matches!(local.name, i::Name::User(_)))
                 .collect();
             let sources = sources(&mut func.body, func.locals.len());
+            let parts = Parts::of(&mut func.body);
             let probed: Vec<bool> = (func.locals.iter())
                 .map(|(id, local)| {
                     !clocked[id.index()]
@@ -108,6 +191,7 @@ impl Module<'_> {
                 statements: &statements,
                 temporary: &temporary,
                 sources: &sources,
+                parts: &parts,
                 held: Vec::new(),
                 locals: &func.locals,
                 scope: Vec::new(),
@@ -309,7 +393,7 @@ fn sources(body: &mut i::Block, count: usize) -> Vec<Vec<i::LocalId>> {
             {
                 let mut read = Live::default();
                 uses(value, &mut read);
-                sources[local.index()].extend(read);
+                sources[local.index()].extend(read.locals());
             }
             for body in blocks(statement) {
                 visit(body, sources);
@@ -416,6 +500,7 @@ struct Walk<'a> {
     temporary: &'a [bool],
     /// The locals that the value of each local reads.
     sources: &'a [Vec<i::LocalId>],
+    parts: &'a Parts,
     /// The bindings that the loops around change in place.
     held: Vec<i::LocalId>,
     locals: &'a IdVec<i::LocalId, i::Local>,
@@ -482,9 +567,9 @@ impl Walk<'_> {
         for (index, mut statement) in stmts.into_iter().enumerate().rev() {
             let following = keys.get(index + 1).copied().unwrap_or(next);
             if mark && reached[index] && completes[index] && !dead && keys[index] != following {
-                let mut ids: Vec<i::LocalId> = (live.iter().copied())
+                let mut ids: Vec<i::LocalId> = (live.locals().into_iter())
                     .filter(|local| self.probed[local.index()] && !self.held.contains(local))
-                    .filter(|&local| !self.hidden(local))
+                    .filter(|&local| !self.hidden(local) && self.parts.whole(local, &live))
                     .collect();
                 ids.sort_unstable();
                 if !ids.is_empty() {
@@ -530,7 +615,7 @@ impl Walk<'_> {
         match &mut statement.kind {
             i::StmtKind::Let { local, init } => {
                 let mut live = after;
-                live.remove(local);
+                live.define(*local);
                 if let Some(init) = init {
                     uses(init, &mut live);
                 }
@@ -540,14 +625,10 @@ impl Walk<'_> {
                 place, op, value, ..
             } => {
                 let mut live = after;
-                match (place.root, place.steps.is_empty() && op.is_none()) {
-                    (i::Root::Local(local), true) => {
-                        live.remove(&local);
-                    }
-                    (i::Root::Local(local), false) => {
-                        live.insert(local);
-                    }
-                    _ => {}
+                if op.is_some() {
+                    live.need(place);
+                } else {
+                    live.assign(place);
                 }
                 place_uses(place, &mut live);
                 uses(value, &mut live);
@@ -585,7 +666,7 @@ impl Walk<'_> {
                         uses(guard, &mut arm_live);
                     }
                     for local in binds(&arm.pattern) {
-                        arm_live.remove(&local);
+                        arm_live.define(local);
                     }
                     live.extend(arm_live);
                 }
@@ -598,7 +679,7 @@ impl Walk<'_> {
                 uses(cond, &mut head);
                 loop {
                     let mut more = self.round(label, &after, &head, body, false, own);
-                    more.extend(after.iter().copied());
+                    more.extend(after.clone());
                     uses(cond, &mut more);
                     if more == head {
                         break;
@@ -670,9 +751,9 @@ impl Walk<'_> {
         loop {
             let mut more = self.round(label, after, &head, body, false, own);
             if let Some(binding) = binding {
-                more.remove(&binding);
+                more.define(binding);
             }
-            more.extend(after.iter().copied());
+            more.extend(after.clone());
             if more == head {
                 break;
             }
@@ -746,41 +827,253 @@ fn completes(statement: &i::Stmt, types: &IdVec<i::TypeId, i::Type>) -> bool {
     }
 }
 
-/// Adds the locals that the expression names, but not the names of the patterns of a match in it, which live in
+/// Adds the places that the expression names, but not the names of the patterns of a match in it, which live in
 /// their arm.
 fn uses(value: &mut i::Expr, live: &mut Live) {
     let mut inner = Vec::new();
-    generics::walk_expr(value, &mut |value| match &value.kind {
-        i::ExprKind::Match { arms, .. } => {
+    generics::walk_expr(value, &mut |value| {
+        if let i::ExprKind::Match { arms, .. } = &value.kind {
             inner.extend(arms.iter().flat_map(|arm| binds(&arm.pattern)));
         }
-        i::ExprKind::Use { place, .. } => {
-            if let i::Root::Local(local) = place.root {
-                live.insert(local);
-            }
-        }
+        named(value, &mut |place, _| live.need(place));
+    });
+    for local in inner {
+        live.define(local);
+    }
+}
+
+/// The places that the expression itself names, each with whether it stores the value.
+fn named(value: &i::Expr, visit: &mut impl FnMut(&i::Place, bool)) {
+    match &value.kind {
+        i::ExprKind::Use { place, how, .. } => visit(
+            place,
+            matches!(how, i::Use::Store(mark) if *mark != i::StoreMark::Plain),
+        ),
         i::ExprKind::Call(call) => {
             for argument in &call.args {
-                if let i::Arg::Mut(place, _) = argument
-                    && let i::Root::Local(local) = place.root
-                {
-                    live.insert(local);
+                if let i::Arg::Mut(place, _) = argument {
+                    visit(place, false);
                 }
             }
         }
         i::ExprKind::FnRef(_, captures) => {
             for capture in captures {
-                if let i::ExprKind::Use { place, .. } = &capture.kind
-                    && let i::Root::Local(local) = place.root
-                {
-                    live.insert(local);
-                }
+                named(capture, visit);
             }
         }
         _ => {}
-    });
-    for local in inner {
-        live.remove(&local);
+    }
+}
+
+/// The parts of the values of one function that its code stores.
+#[derive(Default)]
+struct Parts {
+    /// The place that each binding names, when no code changes the binding: the pass can use the place for it.
+    places: FxHashMap<i::LocalId, Path>,
+    taken: FxHashSet<Path>,
+    changed: FxHashSet<i::LocalId>,
+}
+
+impl Parts {
+    fn of(body: &mut i::Block) -> Self {
+        let mut parts = Self::default();
+        parts.changes(body);
+        parts.block(body);
+        parts
+    }
+
+    fn changes(&mut self, block: &mut i::Block) {
+        generics::walk_block(block, &mut |value| {
+            if let i::ExprKind::Call(call) = &value.kind {
+                for argument in &call.args {
+                    if let i::Arg::Mut(place, _) = argument {
+                        self.change(place);
+                    }
+                }
+            }
+        });
+        for statement in &mut block.stmts {
+            match &statement.kind {
+                i::StmtKind::Assign { place, .. } => self.change(place),
+                i::StmtKind::ForEach {
+                    over,
+                    kind: i::LoopKind::Mut(_),
+                    ..
+                } => {
+                    if let i::ExprKind::Use { place, .. } = &over.kind {
+                        self.change(place);
+                    }
+                }
+                _ => {}
+            }
+            for body in blocks(statement) {
+                self.changes(body);
+            }
+        }
+    }
+
+    fn change(&mut self, place: &i::Place) {
+        if let i::Root::Local(local) = place.root {
+            self.changed.insert(local);
+        }
+    }
+
+    /// The names of the place: its own, then the place that each binding on the way names. An element of a loop is
+    /// a value with parts of its own, and also a part of the collection.
+    fn names(&self, path: Path) -> Vec<Path> {
+        let mut names = vec![path];
+        while let Some(last) = names.last()
+            && let i::Root::Local(local) = last.root
+            && let Some(from) = self.places.get(&local)
+        {
+            let next = from.clone().with(last.segs.iter().copied());
+            names.push(next);
+        }
+        names
+    }
+
+    fn take(&mut self, path: Path) {
+        let names = self.names(path);
+        self.taken.extend(names);
+    }
+
+    fn bind(&mut self, local: i::LocalId, path: Path) {
+        if self.changed.contains(&local) {
+            self.take(path);
+        } else {
+            self.places.insert(local, path);
+        }
+    }
+
+    fn pattern(&mut self, pattern: &i::Pattern, path: Path) {
+        match pattern {
+            i::Pattern::Bind { local, .. } => self.bind(*local, path),
+            i::Pattern::Variant {
+                variant,
+                payload: Some(parts),
+            } => {
+                for (at, part) in parts.iter().enumerate() {
+                    self.pattern(part, path.clone().with([Seg::Payload(*variant, at as u32)]));
+                }
+            }
+            i::Pattern::Tuple(parts) => {
+                for (at, part) in parts.iter().enumerate() {
+                    self.pattern(part, path.clone().with([Seg::Elem(at as u32)]));
+                }
+            }
+            i::Pattern::Record(fields) => {
+                for (field, part) in fields {
+                    self.pattern(part, path.clone().with([Seg::Field(*field)]));
+                }
+            }
+            i::Pattern::Or(parts) => {
+                for part in parts {
+                    self.pattern(part, path.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn named(value: &i::Expr) -> Option<Path> {
+        match &value.kind {
+            i::ExprKind::Use { place, .. } => Some(Path::of(place)),
+            _ => None,
+        }
+    }
+
+    fn block(&mut self, block: &mut i::Block) {
+        for statement in &mut block.stmts {
+            match &mut statement.kind {
+                i::StmtKind::Let {
+                    local,
+                    init: Some(value),
+                } => {
+                    self.expr(value);
+                    if let Some(path) = Self::named(value) {
+                        self.bind(*local, path);
+                    }
+                }
+                i::StmtKind::Assign { value, .. }
+                | i::StmtKind::Expr(value)
+                | i::StmtKind::Drop(value)
+                | i::StmtKind::Return(Some(value))
+                | i::StmtKind::If { cond: value, .. }
+                | i::StmtKind::While { cond: value, .. } => self.expr(value),
+                i::StmtKind::ForEach {
+                    binding: i::LoopBinding::One(local),
+                    over,
+                    kind,
+                    ..
+                } => {
+                    self.expr(over);
+                    if !matches!(kind, i::LoopKind::Mut(_))
+                        && let Some(path) = Self::named(over)
+                    {
+                        self.bind(*local, path.with([Seg::Index]));
+                    }
+                }
+                i::StmtKind::Match { subject, arms, .. } => {
+                    self.expr(subject);
+                    if let Some(path) = Self::named(subject) {
+                        for arm in arms {
+                            self.pattern(&arm.pattern, path.clone());
+                        }
+                    }
+                }
+                _ => {}
+            }
+            for body in blocks(statement) {
+                self.block(body);
+            }
+        }
+    }
+
+    fn expr(&mut self, value: &mut i::Expr) {
+        // The walk visits the arms before the match, so the names of the patterns come first.
+        generics::walk_expr(value, &mut |value| {
+            if let i::ExprKind::Match { subject, arms, .. } = &value.kind
+                && let Some(path) = Self::named(subject)
+            {
+                for arm in arms {
+                    self.pattern(&arm.pattern, path.clone());
+                }
+            }
+        });
+        generics::walk_expr(value, &mut |value| {
+            named(value, &mut |place, stored| {
+                if stored {
+                    self.take(Path::of(place));
+                }
+            });
+        });
+    }
+
+    /// Whether the binding still holds each of its parts: later code reads every part of it that the code stores.
+    fn whole(&self, local: i::LocalId, live: &Live) -> bool {
+        let own = self.names(Path::local(local));
+        let mut taken = (self.taken.iter())
+            .filter(|part| own.iter().any(|own| part.overlaps(own)))
+            .peekable();
+        if taken.peek().is_none() {
+            return true;
+        }
+        let needs: Vec<(Path, bool, Vec<Path>)> = (live.0.iter())
+            .flat_map(|(need, set)| {
+                let set: Vec<Path> = (set.iter()).flat_map(|p| self.names(p.clone())).collect();
+                (self.names(need.path.clone()).into_iter())
+                    .map(move |path| (path, need.own, set.clone()))
+            })
+            .collect();
+        taken.all(|part| {
+            (needs.iter()).any(|(path, own, set)| {
+                if *own {
+                    path.within(part)
+                } else {
+                    path.overlaps(part) && !set.iter().any(|set| part.within(set))
+                }
+            })
+        })
     }
 }
 
@@ -819,6 +1112,11 @@ mod tests {
     use canoa_ir as i;
 
     fn lowered(probe: bool) -> String {
+        let source = "export fn main() {\n  let xs = [1]\n  xs.push(2)\n  print(xs)\n}\n";
+        lowered_source(source, probe)
+    }
+
+    fn lowered_source(source: &str, probe: bool) -> String {
         let options = LowerOptions {
             ownership: true,
             conservative_facts: false,
@@ -831,7 +1129,6 @@ mod tests {
             tests: false,
             probe,
         };
-        let source = "export fn main() {\n  let xs = [1]\n  xs.push(2)\n  print(xs)\n}\n";
         let ir = from_source_options(source, &[], &options);
         i::validate(&ir);
         i::dump(&ir)
@@ -842,5 +1139,19 @@ mod tests {
         // Only the runner of TEST7, point 3, sets `probe` (testing, section 6.6).
         assert!(lowered(true).contains("core.probe"), "{}", lowered(true));
         assert!(!lowered(false).contains("core.probe"), "{}", lowered(false));
+    }
+
+    #[test]
+    fn a_record_whose_part_moved_out_has_no_probe() {
+        let probes = |last: &str| {
+            let source = format!(
+                "type State = {{ xs: int[], n: int }}\nexport fn main() {{\n  \
+                 const state: State = {{ xs: [1], n: 0 }}\n  let xs = state.xs\n  xs.push(2)\n  \
+                 print(xs)\n  print({last})\n}}\n"
+            );
+            lowered_source(&source, true).matches("\"state\"").count()
+        };
+        // `state` has a probe after its declaration only, and after each statement when all of it is read later.
+        assert_eq!((probes("state.n"), probes("state")), (1, 4));
     }
 }

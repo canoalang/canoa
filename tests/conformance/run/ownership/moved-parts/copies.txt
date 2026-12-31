@@ -1,0 +1,3 @@
+main.cn:80:17  copy  used-later  a list of int  items
+main.cn:112:12  copy  used-later  a list of int  state.xs
+2 copies: used-later 2

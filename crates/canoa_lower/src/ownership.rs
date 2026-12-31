@@ -1,7 +1,7 @@
 //! The ownership pass (`language/values-and-ownership.md`, section 9): it replaces the copies of the plain
 //! form by moves, aliases and views where it can prove them, and gives every other copy its reason.
 mod effects;
-mod graph;
+pub(crate) mod graph;
 pub(crate) mod whole;
 
 use canoa_base::{FxHashMap, FxHashSet, IdVec, Idx};

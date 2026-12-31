@@ -1,0 +1,130 @@
+// A part of a record moves out while the other parts are still read. The probe (TEST7, point 3) names the
+// record only while the parts that the code takes are live, because a moved part shows the changes of its new
+// owner.
+type Inner = { tags: string[], size: int }
+type State = { xs: int[], n: int, inner: Inner, best: int[]? }
+enum Slot { Full(items: int[], label: string), Empty }
+
+fn start(): State { return { xs: [3, 1, 2], n: 0, inner: { tags: ["a"], size: 1 }, best: [7] } }
+
+fn field(state: State): State {
+  let xs = state.xs
+  xs.push(4)
+  print(`${xs.length} ${state.n}`)
+  return { ...state, xs: xs, n: state.n + 1 }
+}
+
+fn nested(): int {
+  const state = start()
+  let tags = state.inner.tags
+  tags.push("b")
+  print(tags)
+  return state.inner.size + state.n
+}
+
+fn throughName(): int {
+  const state = start()
+  const view = state
+  let xs = view.xs
+  xs.push(5)
+  print(xs)
+  return state.n
+}
+
+fn otherName(): int {
+  const state = start()
+  const view = state
+  let xs = state.xs
+  xs.push(6)
+  print(xs)
+  return view.n
+}
+
+fn grow(xs: int[]): int[] {
+  let out = xs
+  out.push(8)
+  return out
+}
+
+fn argument(): int {
+  const state = start()
+  const more = grow(state.xs)
+  print(more)
+  return state.n
+}
+
+fn sorted(): int {
+  const state = start()
+  let xs = state.xs.toSorted((a, b) => a - b)
+  xs.push(9)
+  print(xs)
+  return state.n
+}
+
+fn optional(): int {
+  const state = start()
+  if (state.best != null) {
+    let best = state.best
+    best.push(1)
+    print(best)
+  }
+  return state.n
+}
+
+fn slot(): Slot { return .Full([1], "f") }
+
+fn payload(): string {
+  const full = slot()
+  match (full) {
+    .Full(items, label) => {
+      let own = items
+      own.push(2)
+      print(own)
+      return label
+    },
+    .Empty => { return "-" },
+  }
+}
+
+fn loops(): int {
+  const states = [start(), start()]
+  let total = 0
+  for (const state of states) {
+    let xs = state.xs
+    xs.push(total)
+    total += xs.length
+    total += state.n
+  }
+  return total
+}
+
+fn again(): State {
+  let state = start()
+  let xs = state.xs
+  xs.push(1)
+  print(state.n)
+  state.xs = xs
+  state.n += 1
+  return state
+}
+
+fn kept(state: State): State {
+  let xs = state.xs
+  xs.push(4)
+  print(xs)
+  return state
+}
+
+export fn main() {
+  print(field(start()))
+  print(nested())
+  print(throughName())
+  print(otherName())
+  print(argument())
+  print(sorted())
+  print(optional())
+  print(payload())
+  print(loops())
+  print(again())
+  print(kept(start()))
+}
