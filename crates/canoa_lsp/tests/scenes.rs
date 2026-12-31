@@ -133,7 +133,7 @@ fn initialize_without_utf8_answers_utf16() {
             },
             "serverInfo": {
               "name": "canoa",
-              "version": "0.1.0"
+              "version": "0.1.1"
             }
           }
         }"#]]

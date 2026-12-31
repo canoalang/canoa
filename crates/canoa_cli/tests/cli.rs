@@ -1010,7 +1010,7 @@ fn init_cargo_preserves_existing_files_and_detects_it_before_node() {
     assert!(out.stdout.contains("include!(concat!"));
     assert!(
         out.stdout
-            .contains("npm install --save-dev --save-exact canoa@0.1.0")
+            .contains("npm install --save-dev --save-exact canoa@0.1.1")
     );
     assert!(out.stderr.contains("Skipped existing build.rs"));
     let manifest = text(&dir.join("canoa.json"));

@@ -2,7 +2,7 @@
   "name": "canoa",
   "displayName": "Canoa",
   "description": "Canoa language support: typed completion with imports, diagnostics, tests, navigation, rename and formatting.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "canoalang",
   "private": true,
   "license": "MIT OR Apache-2.0",

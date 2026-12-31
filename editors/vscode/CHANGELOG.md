@@ -1,5 +1,9 @@
 # Changes
 
+## 0.1.1
+
+- The new Canoa logo on the extension and on `.cn` and `.canoa` files.
+
 ## 0.1.0
 
 - Typed completion that also offers the names of other modules and adds their import.

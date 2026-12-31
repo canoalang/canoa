@@ -81,7 +81,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "canoa_base"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "expect-test",
  "rustc-hash",
@@ -89,7 +89,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_check"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_base",
  "canoa_syntax",
@@ -98,7 +98,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "annotate-snippets",
  "canoa_base",
@@ -114,7 +114,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_conformance"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_base",
  "canoa_emit_kotlin",
@@ -132,7 +132,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_emit_kotlin"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_base",
  "canoa_ir",
@@ -141,7 +141,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_emit_rust"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_base",
  "canoa_ir",
@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_emit_swift"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_base",
  "canoa_ir",
@@ -159,7 +159,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_emit_ts"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_base",
  "canoa_ir",
@@ -168,14 +168,14 @@ dependencies = [
 
 [[package]]
 name = "canoa_fmt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_syntax",
 ]
 
 [[package]]
 name = "canoa_host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_npm",
  "canoa_project",
@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_ide"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_base",
  "canoa_check",
@@ -203,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_ir"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_base",
  "expect-test",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_lower"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_base",
  "canoa_check",
@@ -226,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_lsp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_base",
  "canoa_host",
@@ -240,7 +240,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_npm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ring",
  "serde_json",
@@ -248,7 +248,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_project"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_base",
  "canoa_check",
@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "canoa_syntax"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "canoa_base",
  "expect-test",
